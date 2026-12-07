@@ -1,0 +1,1444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F0E0C">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="跟随小车">
+<meta name="mobile-web-app-capable" content="yes">
+<title>控制台 · Follow-Cart</title>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+<style>
+:root{
+  --bg:#0F0E0C; --surface:#171614; --surface2:#1F1D1A; --surface3:#26231F;
+  --text:#F2EEE6; --muted:#9A948A; --faint:#6B665E;
+  --line:rgba(242,238,230,.12); --line2:rgba(242,238,230,.06);
+  --accent:#FF6B2C; --ok:#4FA87A; --warn:#D9A441; --danger:#E4573D;
+  --mono:ui-monospace,"JetBrains Mono","Cascadia Mono",Consolas,"Courier New",monospace;
+  --sans:"IBM Plex Sans","PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --r:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;height:100dvh}
+body{
+  background:var(--bg);color:var(--text);font:14px/1.5 var(--sans);
+  overflow:hidden;-webkit-font-smoothing:antialiased;
+  display:flex;flex-direction:column;
+  background-image:radial-gradient(1200px 600px at 15% -10%,rgba(255,107,44,.05),transparent 70%);
+}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ---------- 顶栏 ---------- */
+header{
+  height:56px;flex:none;display:flex;align-items:center;gap:14px;padding:0 18px;
+  border-bottom:1px solid var(--line);background:rgba(23,22,20,.72);
+  backdrop-filter:blur(12px);position:relative;z-index:5;
+}
+.brand{display:flex;align-items:baseline;gap:9px}
+.brand b{font-size:15px;font-weight:500;letter-spacing:.02em}
+.brand i{font-style:normal;font-size:9.5px;letter-spacing:.22em;color:var(--faint);text-transform:uppercase}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-left:6px}
+.seg button{
+  border:0;background:transparent;color:var(--muted);height:30px;padding:0 15px;
+  font:12.5px/1 var(--sans);cursor:pointer;transition:.15s;position:relative;
+}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button:hover{color:var(--text);background:rgba(242,238,230,.04)}
+.seg button.on{color:#0F0E0C;background:var(--accent);font-weight:500}
+.spacer{flex:1}
+.link{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--faint);transition:.25s}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(79,168,122,.16)}
+.dot.bad{background:var(--danger);box-shadow:0 0 0 3px rgba(228,87,61,.16)}
+.dot.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(217,164,65,.16)}
+.btn{
+  height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line);
+  background:transparent;color:var(--text);font:12.5px var(--sans);cursor:pointer;transition:.15s;
+}
+.btn:hover{background:rgba(242,238,230,.06)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#0F0E0C;font-weight:500}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.stop{
+  background:rgba(228,87,61,.14);border-color:rgba(228,87,61,.55);color:#F0806A;
+  font-weight:500;letter-spacing:.06em;height:38px;padding:0 18px;
+}
+.btn.stop:hover{background:rgba(228,87,61,.26)}
+
+/* ---------- 主布局 ---------- */
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 268px;gap:0}
+.zone{border-right:1px solid var(--line);position:relative;min-width:0;min-height:0;display:flex;flex-direction:column}
+.zone:last-child{border-right:0}
+
+.zhead{
+  height:34px;display:flex;align-items:center;gap:9px;padding:0 14px;
+  border-bottom:1px solid var(--line2);flex:none;
+}
+.zhead .tag{
+  font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--accent);
+  border:1px solid rgba(255,107,44,.35);border-radius:4px;padding:1px 5px;
+}
+.zhead h2{font-size:12.5px;font-weight:500;color:var(--text);letter-spacing:.04em}
+.zhead .hint{margin-left:auto;font-size:11px;color:var(--faint)}
+
+#stage{background:var(--surface);position:relative}
+#map{flex:1;width:100%;display:block;cursor:crosshair}
+
+/* B 列：控制回路 */
+#loop{background:var(--bg)}
+.chain{flex:1;display:flex;flex-direction:column;justify-content:center;gap:0;padding:10px 16px 18px}
+.node{padding:9px 0;border-bottom:1px dashed var(--line2);position:relative}
+.node:last-child{border-bottom:0}
+.node .k{font-size:10px;letter-spacing:.13em;color:var(--faint);text-transform:uppercase}
+.node .v{font-family:var(--mono);font-size:21px;line-height:1.25;letter-spacing:-.01em;margin-top:2px}
+.node .v small{font-size:11px;color:var(--muted);margin-left:3px;letter-spacing:0}
+.node.big .v{font-size:25px}
+.node.acc .v{color:var(--accent)}
+.node .fx{
+  font-size:10.5px;color:var(--faint);margin-top:3px;opacity:0;transition:.2s;
+  font-family:var(--mono);white-space:nowrap;
+}
+.node:hover .fx{opacity:1}
+.arrow{height:14px;display:flex;align-items:center;padding-left:2px}
+.arrow::after{content:"";width:1px;height:14px;background:var(--line);position:relative}
+.wheels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.wheel{background:var(--surface2);border-radius:7px;padding:7px 9px}
+.wheel .k{font-size:9.5px;letter-spacing:.12em;color:var(--faint)}
+.wheel .v{font-family:var(--mono);font-size:17px;margin-top:1px}
+.bar{height:3px;border-radius:2px;background:var(--line2);margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .1s}
+
+/* C 列：状态 */
+#side{background:var(--surface);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;min-height:0;padding:0}
+.rows{padding:10px 14px 4px}
+.row{display:flex;align-items:baseline;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line2)}
+.row:last-child{border-bottom:0}
+.row .k{font-size:11.5px;color:var(--muted)}
+.row .v{font-family:var(--mono);font-size:13px;text-align:right}
+.v.ok{color:var(--ok)} .v.warn{color:var(--warn)} .v.bad{color:var(--danger)}
+.sec-t{
+  font-size:9.5px;letter-spacing:.16em;color:var(--faint);text-transform:uppercase;
+  padding:12px 14px 6px;border-top:1px solid var(--line);
+}
+#log{
+  height:120px;overflow-y:auto;padding:0 14px 10px;
+  font-family:var(--mono);font-size:10.5px;line-height:1.75;color:var(--muted);
+}
+#log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#log b{color:var(--accent);font-weight:400}
+.params{display:none;padding:0 14px 10px}
+.params.on{display:block}
+.prow{margin:9px 0}
+.prow .lbl{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:3px}
+.prow .lbl b{font-family:var(--mono);color:var(--text);font-weight:400}
+input[type=range]{
+  -webkit-appearance:none;width:100%;height:3px;border-radius:2px;background:var(--line);outline:none;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:var(--accent);
+  border:2px solid #0F0E0C;box-shadow:0 0 0 1px var(--accent);cursor:pointer;
+}
+.sec-t .tgl{
+  float:right;background:rgba(255,107,44,.12);border:1px solid rgba(255,107,44,.4);
+  border-radius:5px;color:var(--accent);font-size:10.5px;cursor:pointer;padding:2px 8px;
+  letter-spacing:0;text-transform:none;font-family:var(--sans);
+}
+.sec-t .tgl:hover{background:rgba(255,107,44,.22)}
+.inject{
+  margin:10px 14px 14px;padding:9px 11px;border:1px dashed rgba(217,164,65,.45);
+  border-radius:8px;background:rgba(217,164,65,.06);cursor:pointer;transition:.15s;
+}
+.inject:hover{background:rgba(217,164,65,.12)}
+.inject .t{font-size:11.5px;color:var(--warn);font-weight:500}
+.inject .s{font-size:10.5px;color:var(--faint);margin-top:2px}
+
+/* 底栏 */
+footer{
+  height:26px;flex:none;display:flex;align-items:center;gap:16px;padding:0 18px;
+  border-top:1px solid var(--line);background:rgba(23,22,20,.72);
+  font-size:10.5px;color:var(--faint);letter-spacing:.02em;
+}
+footer kbd{
+  font-family:var(--mono);font-size:9.5px;border:1px solid var(--line);border-radius:3px;
+  padding:0 4px;color:var(--muted)
+}
+
+/* 覆盖层 */
+.confirm{
+  position:absolute;inset:auto 14px 14px 14px;background:var(--surface3);
+  border:1px solid rgba(217,164,65,.5);border-radius:var(--r);padding:12px 14px;
+  display:none;z-index:20;
+}
+.confirm.on{display:block}
+.confirm p{font-size:12px;color:var(--text);margin-bottom:10px}
+.confirm .r{display:flex;gap:8px}
+.confirm button{flex:1;height:30px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--text);font-size:12px;cursor:pointer}
+.confirm button.y{border-color:rgba(217,164,65,.6);color:var(--warn)}
+.dock{
+  position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+  display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:14px;
+  background:rgba(23,22,20,.92);border:1px solid var(--line);
+  backdrop-filter:blur(10px);box-shadow:0 8px 28px rgba(0,0,0,.45);z-index:6;
+}
+.dock .dbtn{
+  width:38px;height:38px;border-radius:10px;border:1px solid var(--line);
+  background:var(--surface2);color:var(--text);font-size:19px;line-height:1;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;transition:.12s;user-select:none;
+}
+.dock .dbtn:hover{background:var(--surface3);border-color:rgba(255,107,44,.5)}
+.dock .dbtn:active{transform:scale(.94)}
+.dock .dval{min-width:78px;text-align:center;line-height:1.1;padding:0 4px}
+.dock .dval b{display:block;font-family:var(--mono);font-size:20px;color:var(--text)}
+.dock .dval span{font-size:9px;letter-spacing:.14em;color:var(--faint)}
+.dock .dsep{width:1px;height:26px;background:var(--line);margin:0 2px}
+.dock .dpre{
+  height:34px;padding:0 11px;border-radius:9px;border:1px solid var(--line);
+  background:transparent;color:var(--muted);font:12px var(--sans);cursor:pointer;transition:.12s;
+}
+.dock .dpre:hover{color:var(--text);border-color:rgba(242,238,230,.28)}
+.dock .dpre.on{background:var(--accent);border-color:var(--accent);color:#0F0E0C;font-weight:500}
+@media (max-width:700px){
+  .dock{gap:4px;padding:5px 6px}
+  .dock .dbtn{width:34px;height:34px;font-size:17px}
+  .dock .dval{min-width:64px}
+  .dock .dval b{font-size:17px}
+  .dock .dpre{padding:0 8px;font-size:11px;height:30px}
+}
+.pad{
+  position:absolute;right:14px;bottom:14px;display:none;grid-template-columns:repeat(3,54px);
+  grid-template-rows:repeat(3,54px);gap:6px;z-index:7;touch-action:none;
+}
+.pad.on{display:grid}
+.pad button{
+  border:1px solid var(--line);border-radius:12px;background:rgba(31,29,26,.92);
+  color:var(--text);font-size:20px;line-height:1;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  backdrop-filter:blur(8px);transition:transform .08s,background .12s;
+  touch-action:none;user-select:none;-webkit-user-select:none;
+}
+.pad button:active,.pad button.hit{background:var(--accent);border-color:var(--accent);color:#0F0E0C;transform:scale(.95)}
+.pad .stop{font-size:13px;font-weight:500;color:var(--faint)}
+.pad .stop:active{background:var(--danger);border-color:var(--danger);color:#fff}
+@media (max-width:860px) and (orientation:portrait){
+  .pad{right:10px;bottom:66px;grid-template-columns:repeat(3,50px);grid-template-rows:repeat(3,50px);gap:5px}
+}
+@media (orientation:landscape) and (max-height:560px){
+  .pad{right:10px;bottom:10px;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px}
+}
+.btn.gear{width:34px;padding:0;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.btn.gear:hover{color:var(--accent);border-color:rgba(255,107,44,.5)}
+.sheet{
+  position:fixed;top:0;right:0;height:100%;width:330px;background:var(--surface);
+  border-left:1px solid var(--line);transform:translateX(102%);
+  transition:transform .34s cubic-bezier(.16,1,.3,1);z-index:41;
+  display:flex;flex-direction:column;box-shadow:-16px 0 48px rgba(0,0,0,.55);
+}
+.sheet.on{transform:none}
+.sheet-h{display:flex;align-items:center;justify-content:space-between;
+  padding:13px 14px;border-bottom:1px solid var(--line);flex:none}
+.sheet-b{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 14px 18px}
+.btn:active{ transform: translateY(1px) scale(.985); }
+.btn.pri:active{ background:#e85d20; }
+.btn.stop:active{ background:#c53f2e; }
+.btn:focus-visible, .dbtn:focus-visible, .dpre:focus-visible{
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.btn[disabled]{ opacity:.42; cursor:not-allowed; transform:none; }
+
+.rip{ position:absolute; border-radius:50%; pointer-events:none;
+  background: radial-gradient(circle, rgba(255,255,255,.42), transparent 62%);
+  transform: scale(0); animation: rip .52s ease-out forwards; }
+@keyframes rip{ to{ transform: scale(2.6); opacity:0; } }
+
+.badge span{ transition: color .2s, background .2s, border-color .2s; }
+.badge span[data-k="real"]{ color:#7cd3a6; border-color:rgba(124,211,166,.42); }
+.badge span[data-k="warn"]{ color:#e0b25a; border-color:rgba(224,178,90,.42); }
+.badge span[data-k="sim"] { color:#9db4ff; border-color:rgba(157,180,255,.42); }
+.badge span[data-k="idle"]{ color:var(--muted); }
+
+#toasts{ position:fixed; right:18px; bottom:74px; z-index:60; display:flex;
+  flex-direction:column; gap:8px; align-items:flex-end; pointer-events:none; }
+.toast{
+  display:flex; gap:9px; align-items:center; max-width:340px;
+  padding:10px 14px; border-radius:9px; font-size:12.5px; line-height:1.45;
+  background:rgba(31,29,26,.96); border:1px solid var(--line);
+  box-shadow:0 12px 32px rgba(0,0,0,.5); color:var(--text);
+  animation: tin .34s cubic-bezier(.16,1,.3,1) both;
+}
+.toast.out{ animation: tout .26s ease-in forwards; }
+.toast b{ color:var(--accent); font-weight:600; }
+.toast i{ width:6px; height:6px; border-radius:50%; background:var(--accent); flex:none;
+  box-shadow:0 0 0 3px rgba(255,107,44,.18); }
+.toast.ok i{ background:#4FA87A; box-shadow:0 0 0 3px rgba(79,168,122,.18); }
+.toast.warn i{ background:#D69E2E; box-shadow:0 0 0 3px rgba(214,158,46,.18); }
+@keyframes tin { from{ opacity:0; transform:translateY(10px) scale(.96); } }
+@keyframes tout{ to{ opacity:0; transform:translateY(6px) scale(.97); } }
+@media (prefers-reduced-motion: reduce){
+  .toast, .btn, .rip{ animation:none !important; transition:none !important; }
+}
+
+.sheet-f{
+  flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:12px 14px;border-top:1px solid var(--line);background:rgba(31,29,26,.6);
+}
+.sheet-f .dirty{font-size:11.5px;color:var(--warn);opacity:0;transition:.2s}
+.sheet-f .dirty.on{opacity:1}
+.sheet-f .btn{height:36px;padding:0 18px;font-size:12.5px}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:40;opacity:0;
+  pointer-events:none;transition:opacity .26s}
+.scrim.on{opacity:1;pointer-events:auto}
+@media (max-width:520px){ .sheet{width:100%} }
+.badge{
+  position:absolute;left:14px;top:44px;display:flex;gap:6px;z-index:3;pointer-events:none;
+}
+.badge span{
+  font-family:var(--mono);font-size:10px;letter-spacing:.1em;padding:3px 7px;border-radius:4px;
+  background:rgba(15,14,12,.72);border:1px solid var(--line);color:var(--muted);
+}
+.badge span.acc{color:var(--accent);border-color:rgba(255,107,44,.35)}
+/* ===== 平板 ===== */
+@media (max-width:1100px){
+  main{grid-template-columns:minmax(0,1fr) 184px 232px}
+}
+
+/* ===== 竖屏手机 / 窄屏 ===== */
+@media (max-width:860px) and (orientation:portrait){
+  header{
+    height:auto;min-height:52px;flex-wrap:wrap;align-content:center;
+    padding:7px 10px;gap:6px 8px;
+  }
+  .brand{order:1;flex:0 0 auto}
+  .brand i{display:none}
+  .brand b{font-size:13.5px}
+  /* 模式切换独占第二行，保证三个选项都完整可点 */
+  .seg{order:4;flex:1 1 100%;margin:0;width:100%}
+  .seg button{flex:1 1 0;height:34px;padding:0 6px;font-size:12px}
+  .spacer{order:2;flex:1 1 auto}
+  .link{order:3;flex:0 0 auto}
+  .btn{order:5}
+  .link #linkTxt{display:none}
+  .btn{height:30px;padding:0 10px;font-size:11.5px}
+  .btn.stop{height:32px;padding:0 12px;letter-spacing:0}
+  footer{display:none}
+  main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 42dvh;overflow:hidden}
+  #loop{display:none}
+  #side{border-top:1px solid var(--line);border-right:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .zhead{height:30px}
+  .dock{bottom:calc(10px + env(safe-area-inset-bottom))}
+}
+
+/* ===== 横屏手机（矮屏） ===== */
+@media (orientation:landscape) and (max-height:560px){
+  header{height:42px;gap:7px;padding:0 10px}
+  .brand i{display:none}
+  .brand b{font-size:12.5px}
+  .seg button{height:26px;padding:0 9px;font-size:11px}
+  .btn{height:28px;padding:0 9px;font-size:11px}
+  .btn.stop{height:30px;padding:0 11px;letter-spacing:0}
+  footer{display:none}
+  main{grid-template-columns:minmax(0,1fr) 168px;grid-template-rows:minmax(0,1fr);overflow:hidden}
+  #loop{display:none}
+  #side{border-right:0;overflow-y:auto;min-height:0}
+  .zhead{height:26px}
+  .zhead h2{font-size:11px}
+  .dock{transform:translateX(-50%) scale(.86);bottom:calc(6px + env(safe-area-inset-bottom))}
+  .pad{
+  position:absolute;right:14px;bottom:14px;display:none;grid-template-columns:repeat(3,54px);
+  grid-template-rows:repeat(3,54px);gap:6px;z-index:7;touch-action:none;
+}
+.pad.on{display:grid}
+.pad button{
+  border:1px solid var(--line);border-radius:12px;background:rgba(31,29,26,.92);
+  color:var(--text);font-size:20px;line-height:1;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  backdrop-filter:blur(8px);transition:transform .08s,background .12s;
+  touch-action:none;user-select:none;-webkit-user-select:none;
+}
+.pad button:active,.pad button.hit{background:var(--accent);border-color:var(--accent);color:#0F0E0C;transform:scale(.95)}
+.pad .stop{font-size:13px;font-weight:500;color:var(--faint)}
+.pad .stop:active{background:var(--danger);border-color:var(--danger);color:#fff}
+@media (max-width:860px) and (orientation:portrait){
+  .pad{right:10px;bottom:66px;grid-template-columns:repeat(3,50px);grid-template-rows:repeat(3,50px);gap:5px}
+}
+@media (orientation:landscape) and (max-height:560px){
+  .pad{right:10px;bottom:10px;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px}
+}
+.btn.gear{width:34px;padding:0;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.btn.gear:hover{color:var(--accent);border-color:rgba(255,107,44,.5)}
+.sheet{
+  position:fixed;top:0;right:0;height:100%;width:330px;background:var(--surface);
+  border-left:1px solid var(--line);transform:translateX(102%);
+  transition:transform .34s cubic-bezier(.16,1,.3,1);z-index:41;
+  display:flex;flex-direction:column;box-shadow:-16px 0 48px rgba(0,0,0,.55);
+}
+.sheet.on{transform:none}
+.sheet-h{display:flex;align-items:center;justify-content:space-between;
+  padding:13px 14px;border-bottom:1px solid var(--line);flex:none}
+.sheet-b{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 14px 18px}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:40;opacity:0;
+  pointer-events:none;transition:opacity .26s}
+.scrim.on{opacity:1;pointer-events:auto}
+@media (max-width:520px){ .sheet{width:100%} }
+.badge{top:34px;left:10px}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><b>跟随小车</b><i>console</i></div>
+  <div class="seg" id="modeSeg">
+    <button data-m="follow">跟随</button>
+    <button data-m="nav">导航</button>
+    <button data-m="remote" class="on">遥控</button>
+  </div>
+  <div class="spacer"></div>
+  <div class="link"><span class="dot" id="dotB"></span><span id="txtB">broker 未连</span></div>
+  <div class="link"><span class="dot" id="dotC"></span><span id="txtC">车 离线</span></div>
+  <button class="btn gear" id="btnGear" aria-label="参数设置">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
+      <circle cx="12" cy="12" r="3.2"/>
+      <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>
+    </svg>
+  </button>
+  <button class="btn" id="btnConn">连接</button>
+  <button class="btn pri" id="btnRunTop">暂停</button>
+  <button class="btn stop" id="btnStop">急　停</button>
+</header>
+
+<main>
+  <section class="zone" id="stage">
+    <div class="zhead"><span class="tag">A</span><h2>场地</h2><span class="hint" id="stageHint">拖动绿点设定目标</span></div>
+    <canvas id="map"></canvas>
+    <div class="badge">
+      <span id="bLink">离线</span>
+      <span id="bSrc">本地模型</span>
+    </div>
+    <div class="dock" id="dock">
+      <button class="dbtn" id="spDown">−</button>
+      <div class="dval"><b id="spNum">0.14</b><span>m/s</span></div>
+      <button class="dbtn" id="spUp">+</button>
+      <div class="dsep"></div>
+      <button class="dpre" data-v="0.08">慢</button>
+      <button class="dpre on" data-v="0.14">中</button>
+      <button class="dpre" data-v="0.22">快</button>
+    </div>
+
+    <div class="pad" id="pad">
+      <div></div><button data-k="f">▲</button><div></div>
+      <button data-k="l">◀</button><button data-k="s" class="stop">停</button><button data-k="r">▶</button>
+      <div></div><button data-k="b">▼</button><div></div>
+    </div>
+
+    <div class="confirm" id="confirm">
+      <p>注入「UWB 信号丢失」？系统会按安全策略降级并在 3 秒后停车。</p>
+      <div class="r"><button class="y" id="cfYes">确认注入</button><button id="cfNo">取消</button></div>
+    </div>
+  </section>
+
+  <section class="zone" id="loop">
+    <div class="zhead"><span class="tag">B</span><h2>控制回路</h2></div>
+    <div class="chain">
+      <div class="node"><div class="k">UWB 实测距离</div><div class="v" id="vD">—<small>m</small></div><div class="fx" id="fxD">d</div></div>
+      <div class="arrow"></div>
+      <div class="node"><div class="k">距离误差</div><div class="v" id="vE">—<small>m</small></div><div class="fx">e = d − d_set</div></div>
+      <div class="arrow"></div>
+      <div class="node acc"><div class="k">线速度 v</div><div class="v" id="vV">—<small>m/s</small></div><div class="fx" id="fxV">v = Kp · e</div></div>
+      <div class="node acc"><div class="k">角速度 ω</div><div class="v" id="vW">—<small>rad/s</small></div><div class="fx" id="fxW">ω = Kp_θ · e_θ</div></div>
+      <div class="arrow"></div>
+      <div class="wheels">
+        <div class="wheel"><div class="k">左轮</div><div class="v" id="vL">—</div><div class="bar"><i id="bL"></i></div></div>
+        <div class="wheel"><div class="k">右轮</div><div class="v" id="vR">—</div><div class="bar"><i id="bR"></i></div></div>
+      </div>
+      <div class="wheel real" style="margin-top:8px">
+        <div class="k">编码器实测（m/s）</div>
+        <div class="v" id="vReal" style="font-size:13px">— / —</div>
+      </div>
+      <div class="wheel real" style="margin-top:6px">
+        <div class="k">里程 / 航向</div>
+        <div class="v" id="vOdo" style="font-size:13px">—</div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="zone" id="side">
+    <div class="rows">
+      <div class="row"><span class="k">模式</span><span class="v" id="sMode">跟随</span></div>
+      <div class="row"><span class="k">传感器</span><span class="v" id="sSens">正常</span></div>
+      <div class="row"><span class="k">安全等级</span><span class="v ok" id="sSafe">L0</span></div>
+      <div class="row"><span class="k">角度</span><span class="v" id="sAng">—</span></div>
+      <div class="row"><span class="k">时延</span><span class="v" id="sLag">—</span></div>
+      <div class="row"><span class="k">里程</span><span class="v" id="sOdo">—</span></div>
+    </div>
+
+    <div class="sec-t">事件</div>
+    <div id="log"></div>
+
+    <div class="inject" id="inject">
+      <div class="t">注入失效</div>
+      <div class="s">模拟 UWB 丢失，观察降级</div>
+    </div>
+
+    <div class="sec-t">导出</div>
+    <div style="padding:0 14px 16px">
+      <button class="btn" id="btnShot" style="width:100%">保存轨迹图</button>
+    </div>
+  </aside>
+</main>
+<div id="toasts"></div>
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet">
+  <div class="sheet-h">
+    <span style="font-size:13px;font-weight:500">参数设置</span>
+    <button class="btn" id="btnClose" style="height:28px;padding:0 12px;font-size:11.5px">关闭</button>
+  </div>
+  <div class="sheet-b" id="sheetBody">
+    <div class="params on" id="params">
+      <div class="prow"><div class="lbl"><span>目标距离（水平）</span><b><span id="p1v">1.50</span> m</b></div>
+        <input type="range" id="p1" min="0.8" max="3" step="0.05" value="1.5"></div>
+      <div class="prow"><div class="lbl"><span>基站-标签高度差</span><b><span id="p11v">0.50</span> m</b></div>
+        <input type="range" id="p11" min="0" max="1.2" step="0.05" value="0.5"></div>
+
+      <div class="prow" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">
+        <div class="lbl"><span style="color:var(--accent)">避障触发距离</span><b><span id="p12v">0.15</span> m</b></div>
+        <input type="range" id="p12" min="0.08" max="0.50" step="0.01" value="0.15"></div>
+      <div class="prow"><div class="lbl"><span>避障解除距离</span><b><span id="p13v">0.35</span> m</b></div>
+        <input type="range" id="p13" min="0.20" max="0.90" step="0.01" value="0.35"></div>
+      <div class="prow"><div class="lbl"><span>后退速度（×满速）</span><b><span id="p14v">0.45</span></b></div>
+        <input type="range" id="p14" min="0.15" max="0.80" step="0.01" value="0.45"></div>
+      <div class="prow"><div class="lbl"><span>距离增益 Kp_d</span><b id="p2v">1.2</b></div>
+        <input type="range" id="p2" min="0.2" max="3" step="0.1" value="1.2"></div>
+      <div class="prow"><div class="lbl"><span>角度增益 Kp_θ</span><b id="p3v">0.8</b></div>
+        <input type="range" id="p3" min="0.2" max="3" step="0.1" value="0.8"></div>
+      <div class="prow"><div class="lbl"><span>最大速度</span><b><span id="p4v">0.12</span> m/s</b></div>
+        <input type="range" id="p4" min="0.06" max="0.26" step="0.01" value="0.12"></div>
+      <div class="prow"><div class="lbl"><span>最大角速度</span><b><span id="p5v">0.9</span> rad/s</b></div>
+        <input type="range" id="p5" min="0.3" max="2" step="0.1" value="0.9"></div>
+      <div class="prow"><div class="lbl"><span>距离死区</span><b><span id="p6v">0.18</span> m</b></div>
+        <input type="range" id="p6" min="0" max="0.4" step="0.01" value="0.18"></div>
+      <div class="prow"><div class="lbl"><span style="color:var(--accent)">转弯半径</span><b><span id="p15v">0.25</span> m</b></div>
+        <input type="range" id="p15" min="0.10" max="1.00" step="0.01" value="0.25"></div>
+      <div class="prow"><div class="lbl"><span style="color:var(--accent)">距离容差带</span><b><span id="p16v">0.30</span> m</b></div>
+        <input type="range" id="p16" min="0.05" max="0.60" step="0.01" value="0.30"></div>
+      <div class="prow"><div class="lbl"><span>角度死区</span><b><span id="p7v">6</span> °</b></div>
+        <input type="range" id="p7" min="0" max="20" step="1" value="6"></div>
+      <div class="prow"><div class="lbl"><span>仿真噪声 σ</span><b><span id="p8v">3.4</span> cm</b></div>
+        <input type="range" id="p8" min="0" max="30" step="0.5" value="3.4"></div>
+      <div class="prow"><div class="lbl"><span>UWB 视场</span><b><span id="p9v">360</span> °</b></div>
+        <input type="range" id="p9" min="40" max="360" step="10" value="360"></div>
+      <div class="prow"><div class="lbl"><span>真车速度系数</span><b id="p10v">0.60</b></div>
+        <input type="range" id="p10" min="0.1" max="1" step="0.05" value="0.6"></div>
+      <div style="display:flex;gap:7px;margin-top:12px">
+        <button class="btn" id="btnReset" style="flex:1;height:28px;font-size:11.5px">重置场景</button>
+      </div>
+    </div>
+
+  </div>
+  <div class="sheet-f">
+    <span class="dirty" id="dirtyTip">有未应用的修改</span>
+    <button class="btn pri" id="btnApply">应用参数</button>
+  </div>
+</div>
+
+
+<footer>
+  <span>拖绿点设目标</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
+  <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式</span>
+  <span style="margin-left:auto" id="footLag">—</span>
+</footer>
+
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script>
+(function(){
+'use strict';
+
+/* ================= 配置 ================= */
+const BROKER   = 'wss://broker-cn.emqx.io:8084/mqtt';
+const TOPIC_CMD = 'fcedgar/cmd';
+const TOPIC_ST  = 'fcedgar/state';
+const PREFIX    = 'web-';
+
+/* 车辆与控制器参数（与固件一致） */
+const CAR = { B:0.32, L:0.45, W:0.35, VMAX:0.259, TAU:0.12, DEAD:0.04 };
+const P = { dSet:1.5, kpD:1.2, kpTh:0.8, vMax:0.12, wMax:0.9, dbD:0.18, dbA:6, fov:360, noise:3.4, hilScale:0.6, hgt:0.5,
+            avTrig:0.15, avRel:0.35, avRev:0.45, turnR:0.25, band:0.30 };
+
+const S = {
+  mode:'remote', running:true, link:false, live:false,
+  car:{x:2,y:3,th:0,vL:0,vR:0,v:0,w:0},
+  person:{x:3.5,y:3}, wps:[], wpIdx:0, revDir:0,
+  trail:[], odom:0, sens:{d:0,a:0,valid:true},
+  /* 编码器里程计（真值）与预测器（补网络延迟） */
+  real:{x:0,y:0,th:0,od:0,t:0,ok:false},
+  pred:{x:0,y:0,th:0,age:0},
+  vSm:{L:0,R:0}, src:'model', trailAt:0, lastTrailX:0, lastTrailY:0, uwbAt:0,
+  fD:undefined, fA:undefined,
+  cmdL:0, cmdR:0, mag:0,
+  lastRx:0, lag:0, sentAt:0,
+  safe:'L0', lostAt:0,
+  t:0
+};
+
+const $ = id => document.getElementById(id);
+const D2R = Math.PI/180, R2D = 180/Math.PI;
+const wrap180 = a => { while(a>180)a-=360; while(a<=-180)a+=360; return a; };
+
+/* ================= 画布 ================= */
+const cv = $('map'), cx = cv.getContext('2d');
+let PPM = 70, W=0, H=0;
+
+function resize(){
+  const r = cv.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  W = r.width; H = r.height;
+  cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr);
+  cx.setTransform(dpr,0,0,dpr,0,0);
+  PPM = Math.min(W/9, H/7);
+}
+new ResizeObserver(resize).observe(cv);
+addEventListener('orientationchange', ()=>setTimeout(resize, 260));
+addEventListener('resize', ()=>setTimeout(resize, 120));
+visualViewport && visualViewport.addEventListener('resize', ()=>setTimeout(resize, 120));
+
+const px = x => W/2 + (x-4)*PPM;
+const py = y => H/2 - (y-3)*PPM;
+const wx = p => (p - W/2)/PPM + 4;
+const wy = p => 3 - (p - H/2)/PPM;
+
+/* ================= 传感器与控制器 ================= */
+function gauss(){ let u=0,v=0; while(!u)u=Math.random(); while(!v)v=Math.random();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+
+function sense(){
+  /* 真数据新鲜 → 直接用，绝不覆盖 */
+  if(S.realUntil && Date.now() < S.realUntil) return;
+
+  const dx = S.person.x - S.car.x, dy = S.person.y - S.car.y;
+  const d = Math.hypot(dx,dy);
+  const rel = wrap180(Math.atan2(dy,dx)*R2D - S.car.th*R2D);
+
+  if(S.mode==='inject' || Math.abs(rel) > P.fov/2){
+    S.sens = { d:0, a:0, valid:false };
+    return;
+  }
+  const dR = Math.max(0.05, d + gauss()*(P.noise/100));
+  const aR = rel + gauss()*1.6;
+  const al = 0.4;
+  S.fD = S.fD===undefined ? dR : S.fD + al*(dR-S.fD);
+  S.fA = S.fA===undefined ? aR : S.fA + al*(aR-S.fA);
+  S.sens = { d:S.fD, a:S.fA, valid:true };
+}
+
+function control(){
+  let v=0, w=0;
+  if(S.mode==='follow'){
+    if(!S.sens.valid){ v=0; w=0.55; }
+    else{
+      /* 斜距 → 水平距离：d_h = √(d² − h²) */
+      const dMeas = S.sens.d;
+      const dHoriz = Math.sqrt(Math.max(0.01, dMeas*dMeas - P.hgt*P.hgt));
+      const raw = dHoriz - P.dSet;
+
+      /* 迟滞：超过 dbD 才启动，降到 dbD*0.6 才停，避免边界抖动 */
+      if(!S.moving && Math.abs(raw) > P.dbD) S.moving = true;
+      if(S.moving && Math.abs(raw) < P.dbD * 0.6) S.moving = false;
+
+      let eD = 0, eA = S.sens.a;
+      if(S.moving){
+        eD = raw - Math.sign(raw) * P.dbD * 0.6;
+      }
+      if(Math.abs(eA) < P.dbA) eA = 0; else eA -= Math.sign(eA)*P.dbA;
+
+      v = P.kpD * eD;
+      /* 启动后给一个下限，避免"刚够转一点又停" */
+      if(S.moving && eD !== 0){
+        const vMin = 0.07;
+        if(Math.abs(v) < vMin) v = Math.sign(v) * vMin;
+      }
+      v = Math.max(-P.vMax*0.6, Math.min(P.vMax, v));
+      w = P.kpTh*eA*D2R;
+      if(Math.abs(eA) > 45) v = 0;
+      if(S.sens.d < 0.5) v = Math.min(v,0);
+    }
+  } else if(S.mode==='nav'){
+    const r = pp();
+    v = r.v; w = r.w;
+  } else if(S.mode==='remote'){
+    const k = keys();
+    if(k.f) v = P.vMax; if(k.b) v = -P.vMax*0.7;
+    if(k.l) w = P.wMax; if(k.r) w = -P.wMax;
+    if(k.f&&k.l) w = P.wMax*0.5;
+    if(k.f&&k.r) w = -P.wMax*0.5;
+  }
+
+  w = Math.max(-P.wMax, Math.min(P.wMax, w));
+
+  let vL = v - w*CAR.B/2, vR = v + w*CAR.B/2;
+  const lim = x => Math.max(-P.vMax, Math.min(P.vMax, x));
+  vL = lim(vL); vR = lim(vR);
+
+  S.cmdL = vL/CAR.VMAX; S.cmdR = vR/CAR.VMAX;
+
+  const dead = x => {
+    if(Math.abs(x)<1e-3) return 0;
+    const mn = CAR.VMAX*CAR.DEAD;
+    return Math.sign(x)*Math.max(Math.abs(x), mn);
+  };
+  vL = dead(vL); vR = dead(vR);
+
+  const k = Math.min(1, 1/60/CAR.TAU);
+  S.car.vL += (vL - S.car.vL)*k;
+  S.car.vR += (vR - S.car.vR)*k;
+
+  return { v:(S.car.vL+S.car.vR)/2, w:(S.car.vR-S.car.vL)/CAR.B };
+}
+
+function pp(){
+  if(!S.wps.length || S.wpIdx >= S.wps.length) return {v:0,w:0};
+  const t = S.wps[S.wpIdx];
+  const dx = t.x-S.car.x, dy = t.y-S.car.y, dist = Math.hypot(dx,dy);
+  if(dist < 0.45){ S.wpIdx++; return {v:0,w:0}; }
+
+  const e = wrap180(Math.atan2(dy,dx)*R2D - S.car.th*R2D);
+  if(Math.abs(e) > 90){
+    if(!S.revDir) S.revDir = e>=0?1:-1;
+    return { v:0, w:S.revDir*P.wMax*0.8 };
+  }
+  S.revDir = 0;
+  return { v:P.vMax*0.8*(1-0.6*Math.min(Math.abs(e)/45,1)), w:1.6*e*D2R };
+}
+
+function wrapPi(a){ while(a> Math.PI) a-=2*Math.PI; while(a<-Math.PI) a+=2*Math.PI; return a; }
+
+/* 收到一帧真车数据：用编码器里程增量推进真值位姿 */
+function onTelemetry(j){
+  const now = performance.now(), R = S.real;
+
+  /* 速度一阶平滑，压掉编码器量化抖动 */
+  const a = 0.45;
+  S.vSm.L += a*((j.vl||0) - S.vSm.L);
+  S.vSm.R += a*((j.vr||0) - S.vSm.R);
+
+  if(typeof j.od === 'number' && typeof j.th === 'number'){
+    const od = j.od, th = (j.th||0)*D2R;
+    let d = od - R.od;
+
+    /* 异常：回零 / 单帧跳变过大 → 重置基准，不位移 */
+    if(d < -0.05 || Math.abs(d) > 1.2){
+      R.od = od; R.th = th; R.t = now; R.ok = true; S.src='real';
+      return;
+    }
+    const mid = R.th + wrapPi(th - R.th)/2;
+    R.x += d*Math.cos(mid);
+    R.y += d*Math.sin(mid);
+    R.th += wrapPi(th - R.th);
+    R.od = od; R.t = now; R.ok = true;
+    S.src = 'real';
+    S.pred.x = 0; S.pred.y = 0; S.pred.th = 0; S.pred.age = 0;   // 预测段已被真值覆盖
+  } else {
+    R.t = now; R.ok = true;
+    if(S.src !== 'real') S.src = 'speed';
+  }
+}
+
+function step(dt){
+  sense();
+  const c = control();
+
+  const uwbLive = S.uwbAt > 0 && (Date.now() - S.uwbAt < 2000);
+  if(S.running && S.mode==='follow' && !uwbLive){
+    if(!S.lostAt) S.lostAt = Date.now();
+    if(Date.now() - S.lostAt > 3000){ S.running=false; setSafe('L2'); toast('UWB 丢失超 3 s，已停车'); }
+    else setSafe('L1');
+  } else if(uwbLive || S.mode!=='follow'){ S.lostAt = 0; if(S.safe!=='L0' && S.safe!=='L2') setSafe('L0'); }
+
+  const fresh = S.real.ok && (performance.now() - S.real.t < 1500);
+  const useReal = fresh && S.mode !== 'inject';
+
+  if(useReal){
+    /* ① 预测：用实测速度外推，补偿 4G 延迟（最多 0.45 s） */
+    const v = (S.vSm.L + S.vSm.R)*0.5;
+    const w = (S.vSm.R - S.vSm.L)/CAR.B;
+    if(S.pred.age < 0.45){
+      S.pred.x += v*Math.cos(S.real.th + S.pred.th)*dt;
+      S.pred.y += v*Math.sin(S.real.th + S.pred.th)*dt;
+      S.pred.th += w*dt;
+      S.pred.age += dt;
+    }
+    /* ② 显示位姿平滑追踪「真值 + 预测」 */
+    const tx = S.real.x + S.pred.x, ty = S.real.y + S.pred.y;
+    const tth = S.real.th + S.pred.th;
+    const k = 1 - Math.exp(-dt/0.10);
+    S.car.x += (tx - S.car.x)*k;
+    S.car.y += (ty - S.car.y)*k;
+    S.car.th += wrapPi(tth - S.car.th)*k;
+    S.car.v = v; S.car.w = w;
+    S.odom = S.real.od;
+  } else if(S.running){
+    /* 模型兜底：无编码器数据时按指令积分 */
+    S.car.v = c.v; S.car.w = c.w;
+    S.car.x += c.v*Math.cos(S.car.th)*dt;
+    S.car.y += c.v*Math.sin(S.car.th)*dt;
+    S.car.th += c.w*dt;
+    S.odom += Math.abs(c.v)*dt;
+    S.src = (S.mode === 'inject') ? 'model' : 'stale';
+  }
+  S.t += dt;
+
+  /* 轨迹：位移超过 2 cm 才落点，避免静止时堆点 */
+  if(Math.hypot(S.car.x - S.lastTrailX, S.car.y - S.lastTrailY) > 0.02){
+    S.lastTrailX = S.car.x; S.lastTrailY = S.car.y;
+    S.trail.push([S.car.x, S.car.y]);
+    if(S.trail.length > 900) S.trail.shift();
+  }
+}
+
+/* ================= 绘制 ================= */
+function draw(){
+  cx.clearRect(0,0,W,H);
+
+  /* 网格 */
+  cx.strokeStyle = 'rgba(242,238,230,.055)'; cx.lineWidth = 1;
+  for(let gx=-4; gx<=10; gx++){
+    const X = px(gx);
+    if(X<0||X>W) continue;
+    cx.beginPath(); cx.moveTo(X,0); cx.lineTo(X,H); cx.stroke();
+  }
+  for(let gy=-2; gy<=8; gy++){
+    const Y = py(gy);
+    if(Y<0||Y>H) continue;
+    cx.beginPath(); cx.moveTo(0,Y); cx.lineTo(W,Y); cx.stroke();
+  }
+
+  /* 轨迹 */
+  if(S.trail.length>1){
+    const n = S.trail.length;
+    cx.lineJoin = 'round'; cx.lineCap = 'round';
+    for(let i=1;i<n;i++){
+      const t = i/n;                     /* 越新越亮越粗 */
+      cx.strokeStyle = 'rgba(255,107,44,' + (0.06 + 0.34*t).toFixed(3) + ')';
+      cx.lineWidth = 0.8 + 1.6*t;
+      cx.beginPath();
+      cx.moveTo(px(S.trail[i-1][0]), py(S.trail[i-1][1]));
+      cx.lineTo(px(S.trail[i][0]),   py(S.trail[i][1]));
+      cx.stroke();
+    }
+  }
+
+  /* 航点 */
+  S.wps.forEach((w,i)=>{
+    cx.beginPath(); cx.arc(px(w.x),py(w.y),5,0,7);
+    cx.strokeStyle = i===S.wpIdx?'#FF6B2C':'rgba(242,238,230,.25)';
+    cx.lineWidth = 1.5; cx.stroke();
+  });
+
+  /* UWB 视场 */
+  if(P.fov < 359){
+    cx.save();
+    cx.translate(px(S.car.x),py(S.car.y));
+    cx.rotate(-S.car.th);
+    const half = P.fov/2*D2R;
+    cx.fillStyle = S.sens.valid?'rgba(79,168,122,.08)':'rgba(228,87,61,.08)';
+    cx.beginPath(); cx.moveTo(0,0); cx.arc(0,0,4*PPM,-half,half); cx.closePath(); cx.fill();
+    cx.restore();
+  }
+
+  /* 真值模式下按实测 d/a 计算标签世界坐标 */
+  let tagX = S.person.x, tagY = S.person.y, tagReal = false;
+  if(S.src === 'real' && S.sens.valid){
+    const ang = S.car.th + S.sens.a*D2R;
+    tagX = S.car.x + S.sens.d*Math.cos(ang);
+    tagY = S.car.y + S.sens.d*Math.sin(ang);
+    tagReal = true;
+  }
+
+  /* 测距线 */
+  if(S.sens.valid){
+    cx.setLineDash([5,5]); cx.lineWidth=1;
+    cx.strokeStyle='rgba(79,168,122,.45)';
+    cx.beginPath(); cx.moveTo(px(S.car.x),py(S.car.y)); cx.lineTo(px(tagX),py(tagY)); cx.stroke();
+    cx.setLineDash([]);
+  }
+
+  /* 车 —— 带朝向、速度矢量与状态光环 */
+  const cxPix = px(S.car.x), cyPix = py(S.car.y);
+
+  /* 速度矢量（真值速度，越长越快） */
+  const spd = Math.hypot(S.car.v||0, 0);
+  if(spd > 0.01){
+    const len = Math.min(44, 26 + spd*110);
+    cx.save();
+    cx.translate(cxPix, cyPix); cx.rotate(-S.car.th);
+    cx.strokeStyle = 'rgba(255,107,44,.55)';
+    cx.lineWidth = 2; cx.lineCap = 'round';
+    cx.beginPath(); cx.moveTo(CAR.L/2*PPM, 0); cx.lineTo(CAR.L/2*PPM + len, 0); cx.stroke();
+    cx.beginPath(); cx.moveTo(CAR.L/2*PPM + len, 0);
+    cx.lineTo(CAR.L/2*PPM + len - 7, -4); cx.lineTo(CAR.L/2*PPM + len - 7, 4);
+    cx.closePath(); cx.fillStyle = 'rgba(255,107,44,.55)'; cx.fill();
+    cx.restore();
+  }
+
+  /* 状态光环：实时=绿，过期=琥珀 */
+  cx.beginPath(); cx.arc(cxPix, cyPix, CAR.L*PPM*0.78, 0, 7);
+  cx.strokeStyle = (S.src==='real') ? 'rgba(79,168,122,.22)'
+                 : (S.src==='stale') ? 'rgba(214,158,46,.26)' : 'rgba(242,238,230,.10)';
+  cx.lineWidth = 6; cx.stroke();
+
+  cx.save();
+  cx.translate(cxPix, cyPix); cx.rotate(-S.car.th);
+
+  const bw = CAR.W*PPM, bl = CAR.L*PPM, r = 6;
+  cx.beginPath();
+  if(cx.roundRect) cx.roundRect(-bl/2, -bw/2, bl, bw, r);
+  else cx.rect(-bl/2, -bw/2, bl, bw);
+  cx.fillStyle = '#F2EEE6'; cx.fill();
+  cx.strokeStyle = 'rgba(15,14,12,.55)'; cx.lineWidth = 1.5; cx.stroke();
+
+  /* 车头方向标 */
+  cx.beginPath();
+  cx.moveTo(bl/2, 0); cx.lineTo(bl/2 - 9, -6); cx.lineTo(bl/2 - 9, 6);
+  cx.closePath(); cx.fillStyle = '#FF6B2C'; cx.fill();
+
+  /* 两轮 */
+  cx.fillStyle = 'rgba(24,22,19,.85)';
+  cx.fillRect(-bl*0.28, -bw/2 - 2.5, bl*0.22, 3);
+  cx.fillRect(-bl*0.28,  bw/2 - 0.5, bl*0.22, 3);
+
+  cx.restore();
+
+  /* 标签 / 目标 */
+  const tx = px(tagX), ty = py(tagY);
+  if(tagReal){
+    cx.beginPath(); cx.arc(tx, ty, 16, 0, 7);
+    cx.strokeStyle = 'rgba(79,168,122,.18)'; cx.lineWidth=1; cx.stroke();
+  }
+  cx.beginPath(); cx.arc(tx, ty, 6, 0, 7);
+  cx.fillStyle = S.sens.valid ? (tagReal?'#4FA87A':'#8FB79F') : '#6B665E';
+  cx.fill();
+  cx.strokeStyle='rgba(15,14,12,.9)'; cx.lineWidth=2; cx.stroke();
+  cx.beginPath(); cx.arc(tx, ty, 11, 0, 7);
+  cx.strokeStyle = S.sens.valid?'rgba(79,168,122,.28)':'rgba(107,102,94,.25)';
+  cx.lineWidth=1; cx.stroke();
+}
+
+/* ================= HUD ================= */
+function carOnline(){
+  return S.link && S.lastRx > 0 && (Date.now() - S.lastRx) < 2500;
+}
+
+let wasCarOn = false;
+function hud(){
+  const carOn = carOnline();
+  if(wasCarOn && !carOn) log('车端离线（超 2.5 s 未上报）');
+  if(!wasCarOn && carOn) log('车端已上线');
+  wasCarOn = carOn;
+
+  const c = $('dotC'), t = $('txtC');
+  if(carOn){ c.className = 'dot on'; t.textContent = '车 在线'; }
+  else if(S.link){ c.className = 'dot warn'; t.textContent = '车 离线'; }
+  else { c.className = 'dot'; t.textContent = '车 —'; }
+
+  /* 数据源徽标 */
+  const bs = $('bSrc');
+  if(bs){
+    const fresh = S.real.ok && (performance.now() - S.real.t < 1500);
+    if(S.mode === 'inject'){ bs.textContent = '仿真注入'; bs.dataset.k = 'sim'; }
+    else if(fresh && S.src === 'real'){ bs.textContent = '编码器真值'; bs.dataset.k = 'real'; }
+    else if(fresh){ bs.textContent = '速度积分'; bs.dataset.k = 'warn'; }
+    else { bs.textContent = '模型估算'; bs.dataset.k = 'idle'; }
+  }
+
+  const uwbLive = S.uwbAt > 0 && (Date.now() - S.uwbAt < 2000);
+  const d = uwbLive ? S.sens.d : null;
+  const eD = d===null ? null : d - P.dSet;
+
+  /* 没有实测数据就显示占位，绝不用模型值冒充 */
+  if(d===null){ S.dDisp = null; $('vD').innerHTML = '—<small>无信号</small>'; }
+  else {
+    if(S.dDisp == null || Math.abs(d - S.dDisp) > 0.03) S.dDisp = d;   /* 3cm 死区，防抖 */
+    $('vD').innerHTML = S.dDisp.toFixed(1)+'<small>m</small>';
+  }
+  $('vD').style.color = d===null ? 'var(--faint)' : '';
+  $('vE').style.color = '';
+  $('vE').innerHTML = eD===null ? '—<small>m</small>' :
+      (eD>=0?'+':'')+eD.toFixed(2)+'<small>m</small>';
+  $('vE').style.color = eD===null?'':'#'+(Math.abs(eD)<P.dbD?'4FA87A':Math.abs(eD)<0.4?'D9A441':'E4573D');
+
+  const v = S.running?S.car.v:0, w = S.running?S.car.w:0;
+  $('vV').innerHTML = v.toFixed(2)+'<small>m/s</small>';
+  $('vW').innerHTML = w.toFixed(2)+'<small>rad/s</small>';
+  $('fxD').textContent = d===null ? '无标签信号' : 'd';
+  const kD = document.querySelector('#loop .node .k');
+  if(kD) kD.textContent = d===null ? 'UWB 距离（无数据）' : 'UWB 实测距离';
+  $('fxV').textContent = 'v = '+P.kpD+' × '+((eD||0)>=0?'+':'')+(eD||0).toFixed(2);
+  $('fxW').textContent = 'ω = '+P.kpTh+' × '+(S.sens.a||0).toFixed(1)+'°';
+
+  const l = S.cmdL*100, r = S.cmdR*100;
+  $('vL').textContent = (l>=0?'+':'')+l.toFixed(0)+'%';
+  $('vR').textContent = (r>=0?'+':'')+r.toFixed(0)+'%';
+  $('bL').style.width = Math.min(100,Math.abs(l))+'%';
+  $('bR').style.width = Math.min(100,Math.abs(r))+'%';
+
+  $('sMode').textContent = {follow:'跟随',nav:'导航',remote:'遥控',inject:'跟随（注入）'}[S.mode];
+  $('sSens').textContent = S.sens.valid?'正常':'丢失';
+  $('sSens').className = 'v ' + (S.sens.valid?'ok':'bad');
+  $('sAng').textContent = S.sens.valid ? (S.sens.a>=0?'+':'')+S.sens.a.toFixed(1)+'°' : '—';
+  $('sAng').className = 'v ' + (S.sens.valid?(Math.abs(S.sens.a)<6?'ok':Math.abs(S.sens.a)<20?'warn':'bad'):'');
+  $('sLag').textContent = carOn ? (S.lag ? S.lag+' ms' : '—') : '车离线';
+  $('sOdo').textContent = S.odom.toFixed(2)+' m';
+  $('footLag').textContent = carOn ? '链路时延 '+(S.lag||'—')+' ms'
+      : S.link ? 'broker 已连，车离线' : 'broker 未连接';
+
+  $('bLink').textContent = carOn ? '车在线' : '车离线';
+  $('bLink').className = carOn ? 'acc' : '';
+  $('bSrc').textContent = (carOn && S.live) ? '真车数据' : '本地模型';
+}
+
+function setSafe(lv){
+  if(S.safe === lv) return;
+  S.safe = lv;
+  const el = $('sSafe');
+  el.textContent = lv;
+  el.className = 'v ' + (lv==='L0'?'ok':lv==='L3'?'bad':'warn');
+  log('安全等级 → '+lv);
+}
+
+/* ================= 日志 ================= */
+function log(msg){
+  const d = document.createElement('div');
+  const t = new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  d.innerHTML = '<b>'+t+'</b> '+msg;
+  const el = $('log');
+  el.appendChild(d);
+  while(el.childElementCount>60) el.removeChild(el.firstChild);
+  el.scrollTop = el.scrollHeight;
+}
+function toast(msg, kind){
+  log(msg);
+  const box = document.getElementById('toasts');
+  if(!box) return;
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.innerHTML = '<i></i><div>' + msg + '</div>';
+  box.appendChild(el);
+  while(box.childElementCount > 3) box.removeChild(box.firstChild);
+  setTimeout(()=>{ el.classList.add('out'); setTimeout(()=>el.remove(), 280); }, kind==='warn' ? 4200 : 2600);
+}
+
+/* 按钮涟漪 + 按压反馈 */
+document.addEventListener('pointerdown', e=>{
+  const b = e.target.closest('.btn, .dbtn, .dpre');
+  if(!b || b.disabled) return;
+  const r = b.getBoundingClientRect();
+  const d = Math.max(r.width, r.height);
+  const span = document.createElement('span');
+  span.className = 'rip';
+  span.style.width = span.style.height = d + 'px';
+  span.style.left = (e.clientX - r.left - d/2) + 'px';
+  span.style.top  = (e.clientY - r.top  - d/2) + 'px';
+  if(getComputedStyle(b).position === 'static') b.style.position = 'relative';
+  b.style.overflow = 'hidden';
+  b.appendChild(span);
+  setTimeout(()=>span.remove(), 540);
+});
+
+/* ================= MQTT ================= */
+let cli = null, lastPub = 0;
+
+function connect(){
+  if(cli) return;
+  $('txtB').textContent = '连接中…';
+  cli = mqtt.connect(BROKER, {
+    clientId: PREFIX + Math.random().toString(16).slice(2,8),
+    clean:true, connectTimeout:8000, reconnectPeriod:3000, keepalive:30
+  });
+
+  cli.on('connect', ()=>{
+    S.link = true;
+    $('dotB').classList.add('on');
+    $('txtB').textContent = 'broker 已连';
+    $('btnConn').textContent = '断开';
+    cli.subscribe(TOPIC_ST);
+    log('broker 已连接，等待车端上报…');
+    setTimeout(()=>{
+      lastCfg=''; lastAvd=''; sendCfg();
+      cli.publish(TOPIC_CMD, 'stop');       /* 连上先停车，绝不自动开动 */
+      log('已连接，车保持停止；点「开始」或切模式才动作');
+    }, 800);
+  });
+
+  cli.on('message', (t,p)=>{
+    if(t !== TOPIC_ST) return;
+    S.lastRx = Date.now();
+    if(S.lastPubAt) S.lag = Math.min(9999, Date.now() - S.lastPubAt);
+    if(!S.live){ S.live = true; log('收到车端数据，切换到真车'); }
+    /* 兼容三种格式：key=value、JSON、旧的 L=.. R=.. */
+    const txt = p.toString();
+    let j = {};
+    if(txt.trim().startsWith('{')){
+      try{ j = JSON.parse(txt); }catch(e){ j = {}; }
+    } else if(txt.indexOf('=') >= 0){
+      txt.split(',').forEach(kv=>{
+        const i = kv.indexOf('=');
+        if(i > 0) j[kv.slice(0,i).trim()] = parseFloat(kv.slice(i+1));
+      });
+    }
+    if(typeof j.vl === 'number' && typeof j.vr === 'number'){
+      onTelemetry(j);
+      const el = document.getElementById('vReal');
+      if(el) el.textContent = j.vl.toFixed(2) + ' / ' + j.vr.toFixed(2);
+      const eo = document.getElementById('vOdo');
+      if(eo && typeof j.od === 'number')
+        eo.textContent = j.od.toFixed(2) + ' m / ' + (j.th||0).toFixed(0) + '°';
+    }
+    if(j.uwb === 1 && typeof j.d === 'number' && !isNaN(j.d)){
+      S.fD = j.d; S.fA = j.a || 0;
+      S.sens = { d:j.d, a:j.a||0, valid:true, src:'uwb' };
+      S.uwbAt = Date.now();
+      S.realUntil = Date.now() + 2000;
+    } else {
+      S.uwbAt = 0;                          // 车端明确报告无标签
+    }
+  });
+
+  cli.on('close', ()=>{
+    S.link = false; S.live = false;
+    $('dotB').classList.remove('on');
+    $('txtB').textContent = 'broker 未连';
+    $('btnConn').textContent = '连接';
+  });
+  cli.on('error', ()=>{ $('txtB').textContent = '连接失败'; });
+}
+
+/* ---------- 下发模式 / 参数 ---------- */
+function sendMode(){
+  if(!cli || !S.link) return;
+  const m = S.mode === 'follow' ? 'follow' : S.mode === 'remote' ? 'remote' : 'stop';
+  cli.publish(TOPIC_CMD, 'mode=' + m);
+  log('下发模式 → ' + m);
+}
+
+let lastCfg = '', lastAvd = '', cfgTimer = 0;
+
+function markDirty(){
+  const t = $('dirtyTip');
+  t.classList.add('on');
+  t.textContent = '有未应用的修改';
+}
+function sendCfg(){
+  clearTimeout(cfgTimer);
+  cfgTimer = setTimeout(()=>{
+    if(!cli || !S.link) return;
+    const v = `cfg=${P.dSet.toFixed(2)},${P.kpD.toFixed(2)},${P.kpTh.toFixed(2)},`
+            + `${P.vMax.toFixed(2)},${P.wMax.toFixed(2)},${P.dbD.toFixed(2)},${P.hgt.toFixed(2)},${P.turnR.toFixed(2)},${P.band.toFixed(2)}`;
+    const a = `avd=${P.avTrig.toFixed(2)},${P.avRel.toFixed(2)},${P.avRev.toFixed(2)}`;
+    if(v !== lastCfg){ lastCfg = v; cli.publish(TOPIC_CMD, v); }
+    if(a !== lastAvd) { lastAvd = a; cli.publish(TOPIC_CMD, a); log('避障参数已下发'); }
+    else if(v === lastCfg) { log('参数已下发'); }
+  }, 400);
+}
+
+function publish(){
+  if(!cli || !S.link) return;
+  if(S.mode === 'follow'){
+    /* 本地闭环：只发心跳，不发速度指令。暂停时不发 → 车 3 秒后自动停 */
+    if(!S.running) return;
+    const t = performance.now();
+    if(t - lastPub < 1000){ return; }
+    lastPub = t;
+    cli.publish(TOPIC_CMD, 'mode=follow');
+    return;
+  }
+  const now = performance.now();
+  if(now - lastPub < 100){ return; }
+  lastPub = now;
+  const k = S.running ? P.hilScale : 0;
+  const l = (Math.max(-1,Math.min(1,S.cmdL))*k).toFixed(2);
+  const r = (Math.max(-1,Math.min(1,S.cmdR))*k).toFixed(2);
+  cli.publish(TOPIC_CMD, l+','+r);
+  S.lastPubAt = Date.now();
+}
+
+/* ================= 交互 ================= */
+const keysDown = {};
+const touch = { f:false, b:false, l:false, r:false };
+const keys = ()=>({
+  f:keysDown['w']||keysDown['arrowup']||touch.f,
+  b:keysDown['s']||keysDown['arrowdown']||touch.b,
+  l:keysDown['a']||keysDown['arrowleft']||touch.l,
+  r:keysDown['d']||keysDown['arrowright']||touch.r
+});
+
+addEventListener('keydown', e=>{
+  const k = e.key.toLowerCase();
+  if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
+    e.preventDefault(); keysDown[k]=true;
+  }
+  if(e.code==='Space'){ e.preventDefault(); estop(); }
+  if(k==='['){ e.preventDefault(); nudge(-1); }
+  if(k===']'){ e.preventDefault(); nudge(+1); }
+  if(k==='1') setMode('follow');
+  if(k==='2') setMode('nav');
+  if(k==='3') setMode('remote');
+});
+addEventListener('keyup', e=>{ keysDown[e.key.toLowerCase()]=false; });
+addEventListener('blur', ()=>{ for(const k in keysDown) keysDown[k]=false; });
+
+function setMode(m){
+  S.mode = m;
+  if(!S.estop){ S.running = true; syncRunBtn(); }
+  [...$('modeSeg').children].forEach(b=>b.classList.toggle('on', b.dataset.m===m));
+  if(m==='nav'){ S.wps=[]; S.wpIdx=0; }
+  sendMode();
+  $('stageHint').textContent = m==='nav' ? '点画布添加航点'
+      : m==='remote' ? (isCoarse ? '用右下方向键驾驶' : 'WASD 直接驾驶')
+      : '拖动绿点设定目标';
+  syncPad();
+  log('模式 → '+{follow:'跟随',nav:'导航',remote:'遥控'}[m]);
+}
+$('modeSeg').onclick = e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  setMode(b.dataset.m);
+};
+
+function syncRunBtn(){
+  const b = $('btnRunTop');
+  if(!b) return;
+  b.textContent = S.running ? '暂停' : '开始';
+  b.classList.toggle('pri', S.running);
+}
+
+function estop(){
+  S.running = false;
+  S.estop = true;
+  syncRunBtn();
+  if(cli && S.link){ cli.publish(TOPIC_CMD,'stop'); }
+  log('急停');
+}
+
+let dragging = false;
+cv.addEventListener('pointerdown', e=>{
+  const r = cv.getBoundingClientRect();
+  const x = wx(e.clientX-r.left), y = wy(e.clientY-r.top);
+  if(S.mode==='nav'){
+    S.wps.push({x,y});
+    if(S.wpIdx>=S.wps.length) S.wpIdx = S.wps.length-1;
+    log('航点 +1（共 '+S.wps.length+'）');
+  } else {
+    /* 只有点在绿点附近（24px 内）才算抓取，避免误触把目标拖走 */
+    const dxp = e.clientX - (r.left + px(S.person.x));
+    const dyp = e.clientY - (r.top  + py(S.person.y));
+    if(Math.hypot(dxp, dyp) > 26) return;
+    dragging = true;
+    try{ cv.setPointerCapture(e.pointerId); }catch(_){}
+    S.person.x = x; S.person.y = y;
+  }
+});
+cv.addEventListener('pointermove', e=>{
+  if(!dragging) return;
+  const r = cv.getBoundingClientRect();
+  S.person.x = wx(e.clientX-r.left);
+  S.person.y = wy(e.clientY-r.top);
+});
+cv.addEventListener('pointerup', ()=>{ dragging = false; });
+
+$('btnConn').onclick = ()=>{
+  if(cli){
+    if(S.link){ cli.publish(TOPIC_CMD,'stop'); S.running = false; syncRunBtn(); }
+    setTimeout(()=>{ cli.end(true); }, 120);
+    cli=null; S.link=false; S.live=false; S.lastRx=0;
+    $('dotB').classList.remove('on'); $('txtB').textContent='broker 未连';
+    $('btnConn').textContent='连接'; return; }
+  connect();
+};
+/* ---------- 屏幕方向键（触屏用） ---------- */
+const isCoarse = matchMedia('(pointer:coarse)').matches || ('ontouchstart' in window);
+if(isCoarse) document.body.classList.add('touch');
+
+function syncPad(){
+  const on = isCoarse && (S.mode === 'remote');
+  $('pad').classList.toggle('on', on);
+  if(!on){ touch.f = touch.b = touch.l = touch.r = false; }
+}
+
+document.querySelectorAll('#pad button').forEach(b=>{
+  const k = b.dataset.k;
+
+  const press = e=>{
+    e.preventDefault();
+    b.classList.add('hit');
+    if(k === 's'){ estop(); return; }
+    touch[k] = true;
+    if(!S.running){ S.running = true; S.estop = false; syncRunBtn(); sendMode(); }
+  };
+  const release = e=>{
+    if(e) e.preventDefault();
+    b.classList.remove('hit');
+    if(k !== 's') touch[k] = false;
+  };
+
+  b.addEventListener('pointerdown', press);
+  b.addEventListener('pointerup', release);
+  b.addEventListener('pointerleave', release);
+  b.addEventListener('pointercancel', release);
+});
+
+$('btnStop').onclick = estop;
+
+$('btnRunTop').onclick = ()=>{
+  S.running = !S.running;
+  S.estop = false;
+  syncRunBtn();
+  if(cli && S.link){
+    if(S.running){ sendMode(); }          /* 恢复运行：显式重发模式，解除急停锁存 */
+    else         { cli.publish(TOPIC_CMD,'stop'); }
+  }
+  toast(S.running ? '已恢复运行' : '已暂停', S.running ? 'ok' : '');
+};
+
+$('inject').onclick = ()=>{ $('confirm').classList.add('on'); };
+$('cfNo').onclick = ()=>{ $('confirm').classList.remove('on'); };
+$('cfYes').onclick = ()=>{
+  $('confirm').classList.remove('on');
+  const prev = S.mode;
+  S.mode = 'inject'; S.running = true; S.lostAt = 0;
+  log('已注入：UWB 信号丢失');
+  setSafe('L1');
+  setTimeout(()=>{ S.mode = prev; log('注入结束'); }, 8000);
+};
+
+/* ---------- 速度控制 ---------- */
+const SP_STEP = 0.02, SP_MIN = 0.06, SP_MAX = 0.26;
+
+function paintSpeed(){
+  const v = P.vMax;
+  $('spNum').textContent = v.toFixed(2);
+  for(const b of document.querySelectorAll('.dpre')){
+    b.classList.toggle('on', Math.abs((+b.dataset.v) - v) < 0.005);
+  }
+  const p4 = $('p4');
+  if(p4 && Math.abs(+p4.value - v) > 0.001){ p4.value = v; $('p4v').textContent = v.toFixed(2); }
+}
+
+function applySpeed(v, doLog){
+  P.vMax = Math.max(SP_MIN, Math.min(SP_MAX, Math.round(v*100)/100));
+  paintSpeed();
+  if(doLog) log('速度 → ' + P.vMax.toFixed(2) + ' m/s');
+}
+
+function nudge(d){
+  applySpeed(P.vMax + d*SP_STEP, true);
+}
+
+/* 长按连续调 */
+function holdBtn(el, d){
+  let t1=null, t2=null;
+  const start = e=>{
+    e.preventDefault();
+    nudge(d);
+    t1 = setTimeout(()=>{ t2 = setInterval(()=>nudge(d), 70); }, 420);
+  };
+  const end = ()=>{ clearTimeout(t1); clearInterval(t2); };
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointerleave', end);
+  el.addEventListener('pointercancel', end);
+}
+holdBtn($('spDown'), -1);
+holdBtn($('spUp'), +1);
+
+document.getElementById('dock').addEventListener('click', e=>{
+  const b = e.target.closest('.dpre');
+  if(b) applySpeed(+b.dataset.v, true);
+});
+
+/* ---------- 参数面板 ---------- */
+const PARAM_MAP = [
+  ['p1','p1v', v=>{ P.dSet=v; },       v=>v.toFixed(2)],
+  ['p2','p2v', v=>{ P.kpD=v; },        v=>v.toFixed(1)],
+  ['p3','p3v', v=>{ P.kpTh=v; },       v=>v.toFixed(1)],
+  ['p4','p4v', v=>{ applySpeed(v, false); }, v=>v.toFixed(2)],
+  ['p5','p5v', v=>{ P.wMax=v; },       v=>v.toFixed(1)],
+  ['p6','p6v', v=>{ P.dbD=v; },        v=>v.toFixed(2)],
+  ['p7','p7v', v=>{ P.dbA=v; },        v=>v.toFixed(0)],
+  ['p8','p8v', v=>{ P.noise=v; },      v=>v.toFixed(1)],
+  ['p9','p9v', v=>{ P.fov=v; },        v=>v.toFixed(0)],
+  ['p10','p10v', v=>{ P.hilScale=v; }, v=>v.toFixed(2)],
+  ['p11','p11v', v=>{ P.hgt=v; },      v=>v.toFixed(2)],
+  ['p12','p12v', v=>{ P.avTrig=v; },   v=>v.toFixed(2)],
+  ['p13','p13v', v=>{ P.avRel=v; },    v=>v.toFixed(2)],
+  ['p14','p14v', v=>{ P.avRev=v; },    v=>v.toFixed(2)],
+  ['p15','p15v', v=>{ P.turnR=v; },    v=>v.toFixed(2)],
+  ['p16','p16v', v=>{ P.band=v; },     v=>v.toFixed(2)],
+];
+PARAM_MAP.forEach(([id,out,set,fmt])=>{
+  const el = $(id);
+  const sync = ()=>{ const v=+el.value; set(v); $(out).textContent = fmt(v); markDirty(); };
+  el.oninput = sync;
+  sync();
+});
+
+/* ---------- 参数抽屉 ---------- */
+function openSheet(on){
+  $('sheet').classList.toggle('on', on);
+  $('scrim').classList.toggle('on', on);
+}
+$('btnGear').onclick = ()=>openSheet(!$('sheet').classList.contains('on'));
+$('btnApply').onclick = ()=>{
+  lastCfg = ''; lastAvd = '';
+  sendCfg();
+  const t = $('dirtyTip');
+  t.textContent = '已下发';
+  t.classList.remove('on');
+  setTimeout(()=>{ if(!t.classList.contains('on')) t.textContent = '有未应用的修改'; }, 1500);
+};
+$('btnClose').onclick = ()=>openSheet(false);
+$('scrim').onclick = ()=>openSheet(false);
+addEventListener('keydown', e=>{ if(e.key === 'Escape') openSheet(false); });
+
+$('btnReset').onclick = ()=>{
+  S.car = {x:2,y:3,th:0,vL:0,vR:0,v:0,w:0};
+  S.person = {x:2+P.dSet, y:3};
+  S.wps=[]; S.wpIdx=0; S.trail=[]; S.odom=0; S.safe='L0'; S.lostAt=0; S.moving=false;
+  S.fD=undefined; S.fA=undefined;
+  $('sSafe').textContent='L0'; $('sSafe').className='v ok';
+  log('已重置');
+};
+
+$('btnShot').onclick = ()=>{
+  const a = document.createElement('a');
+  a.download = 'trajectory.png';
+  a.href = cv.toDataURL('image/png');
+  a.click();
+  log('轨迹图已保存');
+};
+
+/* ================= 主循环 ================= */
+let last = performance.now(), acc = 0;
+const FIXED = 1/60;
+
+function loop(now){
+  const dt = Math.min(0.1,(now-last)/1000); last = now;
+  acc += dt;
+  let guard = 0;
+  while(acc >= FIXED && guard++ < 5){ step(FIXED); acc -= FIXED; }
+  draw(); hud(); publish();
+  requestAnimationFrame(loop);
+}
+
+resize();
+syncRunBtn();
+paintSpeed();
+setMode(S.mode);        /* 应用默认模式（遥控）：高亮 / 提示 / 方向键 */
+syncPad();
+log('控制台就绪 · 点「连接」接入 broker');
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
