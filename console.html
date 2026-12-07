@@ -89,7 +89,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
 
 /* B 列：控制回路 */
 #loop{background:var(--bg)}
-.chain{flex:1;display:flex;flex-direction:column;justify-content:center;gap:0;padding:10px 16px 18px}
+.chain{flex:1;display:flex;flex-direction:column;justify-content:center;gap:0;padding:10px 8px 18px}
 .node{padding:9px 0;border-bottom:1px dashed var(--line2);position:relative}
 .node:last-child{border-bottom:0}
 .node .k{font-size:10px;letter-spacing:.13em;color:var(--faint);text-transform:uppercase}
@@ -104,10 +104,10 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
 .node:hover .fx{opacity:1}
 .arrow{height:14px;display:flex;align-items:center;padding-left:2px}
 .arrow::after{content:"";width:1px;height:14px;background:var(--line);position:relative}
-.wheels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
-.wheel{background:var(--surface2);border-radius:7px;padding:7px 9px}
+.wheels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:4px}
+.wheel{background:var(--surface2);border-radius:7px;padding:7px 9px;min-width:0;overflow:hidden}
 .wheel .k{font-size:9.5px;letter-spacing:.12em;color:var(--faint)}
-.wheel .v{font-family:var(--mono);font-size:17px;margin-top:1px}
+.wheel .v{font-family:var(--mono);font-size:15px;margin-top:1px;white-space:nowrap}
 .bar{height:3px;border-radius:2px;background:var(--line2);margin-top:6px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .1s}
 
@@ -450,8 +450,8 @@ footer kbd{
       <div class="node acc"><div class="k">角速度 ω</div><div class="v" id="vW">—<small>rad/s</small></div><div class="fx" id="fxW">ω = Kp_θ · e_θ</div></div>
       <div class="arrow"></div>
       <div class="wheels">
-        <div class="wheel"><div class="k">左轮 实测</div><div class="v" id="vL">—</div><div class="bar"><i id="bL"></i></div></div>
-        <div class="wheel"><div class="k">右轮 实测</div><div class="v" id="vR">—</div><div class="bar"><i id="bR"></i></div></div>
+        <div class="wheel"><div class="k">左 m/s</div><div class="v" id="vL">—</div><div class="bar"><i id="bL"></i></div></div>
+        <div class="wheel"><div class="k">右 m/s</div><div class="v" id="vR">—</div><div class="bar"><i id="bR"></i></div></div>
       </div>
       <div class="wheel real" style="margin-top:8px">
         <div class="k">目标（车端已下发，m/s）</div>
@@ -983,8 +983,8 @@ function hud(){
   /* 轮子：显示编码器实测 m/s，不是百分比、不是模型值。
      没连车时归零，免得留着上次的旧数字骗人。 */
   const mvL = carOn ? S.vSm.L : 0, mvR = carOn ? S.vSm.R : 0;
-  $('vL').innerHTML = (mvL>=0?'+':'')+mvL.toFixed(2)+'<small>m/s</small>';
-  $('vR').innerHTML = (mvR>=0?'+':'')+mvR.toFixed(2)+'<small>m/s</small>';
+  $('vL').textContent = (mvL>=0?'+':'')+mvL.toFixed(2);
+  $('vR').textContent = (mvR>=0?'+':'')+mvR.toFixed(2);
   const capPct = Math.max(P.cap, 0.05);
   $('bL').style.width = Math.min(100,Math.abs(mvL)/capPct*100)+'%';
   $('bR').style.width = Math.min(100,Math.abs(mvR)/capPct*100)+'%';
