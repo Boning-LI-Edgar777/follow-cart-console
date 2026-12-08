@@ -55,6 +55,16 @@ header{
 .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(79,168,122,.16)}
 .dot.bad{background:var(--danger);box-shadow:0 0 0 3px rgba(228,87,61,.16)}
 .dot.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(217,164,65,.16)}
+.statbar{
+  flex:none;display:flex;align-items:center;gap:10px;padding:5px 14px;
+  border-bottom:1px solid var(--line);background:rgba(23,22,20,.5);
+}
+.statbar .btn.gear{width:30px;height:30px}
+.lagchip{
+  font-family:var(--mono);font-size:10.5px;color:var(--faint);
+  border:1px solid var(--line);border-radius:6px;padding:3px 8px;white-space:nowrap;
+}
+.btn.mini{height:22px;padding:0 8px;font-size:10.5px;border-radius:6px}
 .btn{
   height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line);
   background:transparent;color:var(--text);font:12.5px var(--sans);cursor:pointer;transition:.15s;
@@ -290,7 +300,7 @@ footer kbd{
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:40;opacity:0;
   pointer-events:none;transition:opacity .26s}
 .scrim.on{opacity:1;pointer-events:auto}
-@media (max-width:520px){ .sheet{width:100%} }
+@media (max-width:520px){ .sheet{width:100%} .lagchip{display:none} }
 .badge{
   position:absolute;left:14px;top:44px;display:flex;gap:6px;z-index:3;pointer-events:none;
 }
@@ -310,18 +320,20 @@ footer kbd{
     height:auto;min-height:52px;flex-wrap:wrap;align-content:center;
     padding:7px 10px;gap:6px 8px;
   }
-  .brand{order:1;flex:0 0 auto}
+  header .brand{order:1;flex:0 0 auto}
   .brand i{display:none}
   .brand b{font-size:13.5px}
   /* 模式切换独占第二行，保证三个选项都完整可点 */
-  .seg{order:4;flex:1 1 100%;margin:0;width:100%}
+  header .seg{order:4;flex:1 1 100%;margin:0;width:100%}
   .seg button{flex:1 1 0;height:34px;padding:0 6px;font-size:12px}
-  .spacer{order:2;flex:1 1 auto}
-  .link{order:3;flex:0 0 auto}
-  .btn{order:5}
+  header .spacer{order:2;flex:1 1 auto}
+  header .link{order:3;flex:0 0 auto}
+  header .btn{order:3}   /* 暂停/急停跟品牌同一行，模式切换独占第二行，省一行高度 */
   .link #linkTxt{display:none}
   .btn{height:30px;padding:0 10px;font-size:11.5px}
   .btn.stop{height:32px;padding:0 12px;letter-spacing:0}
+  .statbar{padding:4px 10px;gap:8px}
+  .statbar .btn.gear{width:28px;height:28px}
   footer{display:none}
   main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 42dvh;overflow:hidden}
   #loop{display:none}
@@ -381,7 +393,7 @@ footer kbd{
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:40;opacity:0;
   pointer-events:none;transition:opacity .26s}
 .scrim.on{opacity:1;pointer-events:auto}
-@media (max-width:520px){ .sheet{width:100%} }
+@media (max-width:520px){ .sheet{width:100%} .lagchip{display:none} }
 .badge{top:34px;left:10px}
 }
 </style>
@@ -396,24 +408,29 @@ footer kbd{
     <button data-m="remote" class="on">遥控</button>
   </div>
   <div class="spacer"></div>
-  <div class="link"><span class="dot" id="dotB"></span><span id="txtB">broker 未连</span></div>
-  <div class="link"><span class="dot" id="dotC"></span><span id="txtC">车 离线</span></div>
+  <button class="btn pri" id="btnRunTop">暂停</button>
+  <button class="btn stop" id="btnStop">急　停</button>
+</header>
+
+<div class="statbar">
+  <button class="btn gear" id="btnGear" aria-label="参数设置" title="参数设置">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
+      <circle cx="12" cy="12" r="3.2"/>
+      <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>
+    </svg>
+  </button>
   <button class="btn gear" id="btnReload" aria-label="刷新页面" title="刷新页面（绕过缓存）">
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
       <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
       <path d="M20 4v4h-4"/>
     </svg>
   </button>
-  <button class="btn gear" id="btnGear" aria-label="参数设置">
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
-      <circle cx="12" cy="12" r="3.2"/>
-      <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>
-    </svg>
-  </button>
+  <div class="link"><span class="dot" id="dotB"></span><span id="txtB">broker 未连</span></div>
+  <div class="link"><span class="dot" id="dotC"></span><span id="txtC">车 离线</span></div>
+  <div class="spacer"></div>
+  <span class="lagchip" id="lagChip" title="车端上报链路时延">— ms</span>
   <button class="btn" id="btnConn">连接</button>
-  <button class="btn pri" id="btnRunTop">暂停</button>
-  <button class="btn stop" id="btnStop">急　停</button>
-</header>
+</div>
 
 <main>
   <section class="zone" id="stage">
@@ -480,17 +497,18 @@ footer kbd{
       <div class="row"><span class="k">里程</span><span class="v" id="sOdo">—</span></div>
     </div>
 
-    <div class="sec-t">事件</div>
+    <div class="sec-t" style="display:flex;align-items:center;justify-content:space-between">
+      <span>事件</span>
+      <span style="display:flex;gap:6px">
+        <button class="btn mini" id="btnLogClear" title="清空事件列表">清空</button>
+        <button class="btn mini" id="btnShot" title="保存当前轨迹为图片">保存轨迹图</button>
+      </span>
+    </div>
     <div id="log"></div>
 
     <div class="inject" id="inject">
       <div class="t">注入失效</div>
       <div class="s">模拟 UWB 丢失，观察降级</div>
-    </div>
-
-    <div class="sec-t">导出</div>
-    <div style="padding:0 14px 16px">
-      <button class="btn" id="btnShot" style="width:100%">保存轨迹图</button>
     </div>
   </aside>
 </main>
@@ -1010,6 +1028,8 @@ function hud(){
   $('sAng').textContent = S.sens.valid ? (S.sens.a>=0?'+':'')+S.sens.a.toFixed(1)+'°' : '—';
   $('sAng').className = 'v ' + (S.sens.valid?(Math.abs(S.sens.a)<6?'ok':Math.abs(S.sens.a)<20?'warn':'bad'):'');
   $('sLag').textContent = carOn ? (S.lag ? S.lag+' ms' : '—') : '车离线';
+  const lc = $('lagChip');
+  if(lc) lc.textContent = carOn ? (S.lag ? S.lag+' ms' : '— ms') : '离线';
   $('sOdo').textContent = S.odom.toFixed(2)+' m';
   $('footLag').textContent = carOn ? '链路时延 '+(S.lag||'—')+' ms'
       : S.link ? 'broker 已连，车离线' : 'broker 未连接';
@@ -1431,6 +1451,7 @@ $('btnReload').onclick = ()=>{
   u.searchParams.set('_r', Date.now().toString(36));
   location.replace(u);
 };
+$('btnLogClear').onclick = ()=>{ $('log').innerHTML=''; };
 $('btnApply').onclick = ()=>{
   lastCfg = ''; lastAvd = ''; lastVC = '';
   sendCfg();
