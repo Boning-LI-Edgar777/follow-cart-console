@@ -586,7 +586,7 @@ footer kbd{
       <div class="prow"><div class="lbl"><span>转向灵活 — 大=转弯快，左右晃就调小</span><b id="p3v">0.55</b></div>
         <input type="range" id="p3" min="0.2" max="2" step="0.05" value="0.55"></div>
       <div class="prow"><div class="lbl"><span style="color:var(--accent)">停车安全距离 — 离障碍这么远就停</span><b><span id="p12v">0.25</span> m</b></div>
-        <input type="range" id="p12" min="0.15" max="0.50" step="0.01" value="0.25"></div>
+        <input type="range" id="p12" min="0.05" max="0.50" step="0.01" value="0.10"></div>
 
       <details style="margin-top:14px;border-top:1px solid var(--line2);padding-top:10px">
         <summary style="cursor:pointer;font-size:11.5px;color:var(--muted);user-select:none">高级参数（避障细节 / 几何，一般不用动）</summary>
@@ -650,7 +650,7 @@ const PREFIX    = 'web-';
 /* 车辆与控制器参数（与固件一致） */
 const CAR = { B:0.32, L:0.45, W:0.35, VMAX:0.321, TAU:0.12, DEAD:0.04 };
 const P = { dSet:1.5, kpD:1.2, kpTh:0.55, vMax:0.12, wMax:0.9, dbD:0.18, dbA:6, fov:360, noise:3.4, hilScale:0.6, hgt:0.5,
-            avTrig:0.25, avRel:0.35, avRev:0.15, turnR:0.25, band:0.30, cap:0.321 };
+            avTrig:0.10, avRel:0.35, avRev:0.15, turnR:0.25, band:0.30, cap:0.321 };
 
 const S = {
   mode:'remote', running:true, link:false, live:false,
