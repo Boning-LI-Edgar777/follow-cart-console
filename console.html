@@ -526,6 +526,10 @@ footer kbd{
         <div class="v" id="vReal" style="font-size:13px">— / —</div>
       </div>
       <div class="wheel real" style="margin-top:6px">
+        <div class="k">实测（编码器，m/s）</div>
+        <div class="v" id="vEnc" style="font-size:13px">— / —</div>
+      </div>
+      <div class="wheel real" style="margin-top:6px">
         <div class="k">里程 / 航向</div>
         <div class="v" id="vOdo" style="font-size:13px">—</div>
       </div>
@@ -1204,6 +1208,12 @@ function connect(){
       const eo = document.getElementById('vOdo');
       if(eo && typeof j.od === 'number')
         eo.textContent = j.od.toFixed(2) + ' m / ' + (j.th||0).toFixed(0) + '°';
+      /* 实测速度：车端 vl/vr 就是编码器算出来的 m/s；两轮差 >5cm/s 标红 */
+      const ee = document.getElementById('vEnc');
+      if(ee && typeof j.vl === 'number' && typeof j.vr === 'number'){
+        ee.textContent = j.vl.toFixed(2) + ' / ' + j.vr.toFixed(2);
+        ee.style.color = (Math.abs(j.vl - j.vr) > 0.05) ? '#E4573D' : '';
+      }
     }
     if(j.uwb === 1 && typeof j.d === 'number' && !isNaN(j.d)){
       S.fD = j.d; S.fA = j.a || 0;
