@@ -497,45 +497,52 @@ footer kbd{
   </div>
   <div class="sheet-b" id="sheetBody">
     <div class="params on" id="params">
-      <div class="prow"><div class="lbl"><span>目标距离（水平）</span><b><span id="p1v">1.50</span> m</b></div>
+      <div style="font-size:11px;color:var(--accent);font-weight:600;padding:2px 0 6px">常用（平时只动这 6 个）</div>
+      <div class="prow"><div class="lbl"><span>跟车距离 — 离人几米跟着</span><b><span id="p1v">1.50</span> m</b></div>
         <input type="range" id="p1" min="0.8" max="3" step="0.05" value="1.5"></div>
-      <div class="prow"><div class="lbl"><span>基站-标签高度差</span><b><span id="p11v">0.50</span> m</b></div>
-        <input type="range" id="p11" min="0" max="1.2" step="0.05" value="0.5"></div>
-
-      <div class="prow" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">
-        <div class="lbl"><span style="color:var(--accent)">前方停车距离</span><b><span id="p12v">0.25</span> m</b></div>
-        <input type="range" id="p12" min="0.15" max="0.50" step="0.01" value="0.25"></div>
-      <div class="prow"><div class="lbl"><span>后退目标距离（退到这才转）</span><b><span id="p13v">0.35</span> m</b></div>
-        <input type="range" id="p13" min="0.30" max="0.90" step="0.01" value="0.35"></div>
-      <div class="prow"><div class="lbl"><span>后退速度（m/s）</span><b><span id="p14v">0.15</span></b></div>
-        <input type="range" id="p14" min="0.05" max="0.30" step="0.01" value="0.15"></div>
-      <div class="prow"><div class="lbl"><span>距离增益 Kp_d</span><b id="p2v">1.2</b></div>
-        <input type="range" id="p2" min="0.2" max="3" step="0.1" value="1.2"></div>
-      <div class="prow"><div class="lbl"><span>角度增益 Kp_θ</span><b id="p3v">0.55</b></div>
-        <input type="range" id="p3" min="0.2" max="2" step="0.05" value="0.55"></div>
-      <div class="prow"><div class="lbl"><span style="color:var(--accent)">全局限速（跟随/遥控/台架/定距）</span><b><span id="p17v">0.32</span> m/s</b></div>
-        <input type="range" id="p17" min="0.06" max="0.32" step="0.01" value="0.32"></div>
-      <div class="prow"><div class="lbl"><span>最大速度（仅跟随）</span><b><span id="p4v">0.12</span> m/s</b></div>
+      <div class="prow"><div class="lbl"><span>跟车最快速度</span><b><span id="p4v">0.12</span> m/s</b></div>
         <input type="range" id="p4" min="0.06" max="0.32" step="0.01" value="0.12"></div>
-      <div class="prow"><div class="lbl"><span>最大角速度</span><b><span id="p5v">0.9</span> rad/s</b></div>
-        <input type="range" id="p5" min="0.3" max="2" step="0.1" value="0.9"></div>
-      <div class="prow"><div class="lbl"><span>距离死区</span><b><span id="p6v">0.18</span> m</b></div>
-        <input type="range" id="p6" min="0" max="0.4" step="0.01" value="0.18"></div>
-      <div class="prow"><div class="lbl"><span style="color:var(--accent)">转弯半径</span><b><span id="p15v">0.25</span> m</b></div>
-        <input type="range" id="p15" min="0.10" max="1.00" step="0.01" value="0.25"></div>
-      <div class="prow"><div class="lbl"><span style="color:var(--accent)">距离容差带</span><b><span id="p16v">0.30</span> m</b></div>
-        <input type="range" id="p16" min="0.05" max="0.60" step="0.01" value="0.30"></div>
-      <div class="prow"><div class="lbl"><span>角度死区</span><b><span id="p7v">6</span> °</b></div>
-        <input type="range" id="p7" min="0" max="20" step="1" value="6"></div>
-      <div class="prow"><div class="lbl"><span>仿真噪声 σ</span><b><span id="p8v">3.4</span> cm</b></div>
-        <input type="range" id="p8" min="0" max="30" step="0.5" value="3.4"></div>
-      <div class="prow"><div class="lbl"><span>UWB 视场</span><b><span id="p9v">360</span> °</b></div>
-        <input type="range" id="p9" min="40" max="360" step="10" value="360"></div>
-      <div class="prow"><div class="lbl"><span>真车速度系数</span><b id="p10v">0.60</b></div>
-        <input type="range" id="p10" min="0.1" max="1" step="0.05" value="0.6"></div>
-      <div style="display:flex;gap:7px;margin-top:12px">
-        <button class="btn" id="btnReset" style="flex:1;height:28px;font-size:11.5px">重置场景</button>
-      </div>
+      <div class="prow"><div class="lbl"><span>全车限速 — 所有模式的速度上限</span><b><span id="p17v">0.32</span> m/s</b></div>
+        <input type="range" id="p17" min="0.06" max="0.32" step="0.01" value="0.32"></div>
+      <div class="prow"><div class="lbl"><span>加减速反应 — 大=跟得紧，小=柔和</span><b id="p2v">1.2</b></div>
+        <input type="range" id="p2" min="0.2" max="3" step="0.1" value="1.2"></div>
+      <div class="prow"><div class="lbl"><span>转向灵活 — 大=转弯快，左右晃就调小</span><b id="p3v">0.55</b></div>
+        <input type="range" id="p3" min="0.2" max="2" step="0.05" value="0.55"></div>
+      <div class="prow"><div class="lbl"><span style="color:var(--accent)">停车安全距离 — 离障碍这么远就停</span><b><span id="p12v">0.25</span> m</b></div>
+        <input type="range" id="p12" min="0.15" max="0.50" step="0.01" value="0.25"></div>
+
+      <details style="margin-top:14px;border-top:1px solid var(--line2);padding-top:10px">
+        <summary style="cursor:pointer;font-size:11.5px;color:var(--muted);user-select:none">高级参数（避障细节 / 几何，一般不用动）</summary>
+        <div class="prow" style="margin-top:10px"><div class="lbl"><span>后退目标距离（退到这才转）</span><b><span id="p13v">0.35</span> m</b></div>
+          <input type="range" id="p13" min="0.30" max="0.90" step="0.01" value="0.35"></div>
+        <div class="prow"><div class="lbl"><span>后退速度（m/s）</span><b><span id="p14v">0.15</span></b></div>
+          <input type="range" id="p14" min="0.05" max="0.30" step="0.01" value="0.15"></div>
+        <div class="prow"><div class="lbl"><span>基站-标签高度差</span><b><span id="p11v">0.50</span> m</b></div>
+          <input type="range" id="p11" min="0" max="1.2" step="0.05" value="0.5"></div>
+        <div class="prow"><div class="lbl"><span>最大角速度</span><b><span id="p5v">0.9</span> rad/s</b></div>
+          <input type="range" id="p5" min="0.3" max="2" step="0.1" value="0.9"></div>
+        <div class="prow"><div class="lbl"><span>距离死区</span><b><span id="p6v">0.18</span> m</b></div>
+          <input type="range" id="p6" min="0" max="0.4" step="0.01" value="0.18"></div>
+        <div class="prow"><div class="lbl"><span>转弯半径</span><b><span id="p15v">0.25</span> m</b></div>
+          <input type="range" id="p15" min="0.10" max="1.00" step="0.01" value="0.25"></div>
+        <div class="prow"><div class="lbl"><span>距离容差带</span><b><span id="p16v">0.30</span> m</b></div>
+          <input type="range" id="p16" min="0.05" max="0.60" step="0.01" value="0.30"></div>
+        <div class="prow"><div class="lbl"><span>角度死区</span><b><span id="p7v">6</span> °</b></div>
+          <input type="range" id="p7" min="0" max="20" step="1" value="6"></div>
+      </details>
+
+      <details style="margin-top:10px;border-top:1px solid var(--line2);padding-top:10px">
+        <summary style="cursor:pointer;font-size:11.5px;color:var(--muted);user-select:none">仿真专用（只影响页面模拟，不发到车）</summary>
+        <div class="prow" style="margin-top:10px"><div class="lbl"><span>仿真噪声 σ</span><b><span id="p8v">3.4</span> cm</b></div>
+          <input type="range" id="p8" min="0" max="30" step="0.5" value="3.4"></div>
+        <div class="prow"><div class="lbl"><span>UWB 视场</span><b><span id="p9v">360</span> °</b></div>
+          <input type="range" id="p9" min="40" max="360" step="10" value="360"></div>
+        <div class="prow"><div class="lbl"><span>真车速度系数</span><b id="p10v">0.60</b></div>
+          <input type="range" id="p10" min="0.1" max="1" step="0.05" value="0.6"></div>
+        <div style="display:flex;gap:7px;margin-top:12px">
+          <button class="btn" id="btnReset" style="flex:1;height:28px;font-size:11.5px">重置场景</button>
+        </div>
+      </details>
     </div>
 
   </div>
