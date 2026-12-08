@@ -1270,7 +1270,12 @@ function publish(){
   const now = performance.now();
   if(now - lastPub < 100){ return; }
   lastPub = now;
-  const k = S.running ? P.hilScale : 0;
+  /* 空闲控制台闭嘴：没在运行的窗口不再每 100ms 发 "0,0"，
+     否则会把另一个正在驾驶的窗口顶停（车端"双条确认停车"）。
+     松手停车由运行中的本窗口发 0 完成；暂停/急停/刚连接仍显式发 stop；
+     车端 1.5s/3s 无指令看门狗兜底。 */
+  if(!S.running){ return; }
+  const k = P.hilScale;
   const l = (Math.max(-1,Math.min(1,S.cmdL))*k).toFixed(2);
   const r = (Math.max(-1,Math.min(1,S.cmdR))*k).toFixed(2);
   cli.publish(TOPIC_CMD, l+','+r);
