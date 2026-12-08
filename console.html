@@ -511,8 +511,8 @@ footer kbd{
         <input type="range" id="p14" min="0.15" max="0.80" step="0.01" value="0.45"></div>
       <div class="prow"><div class="lbl"><span>距离增益 Kp_d</span><b id="p2v">1.2</b></div>
         <input type="range" id="p2" min="0.2" max="3" step="0.1" value="1.2"></div>
-      <div class="prow"><div class="lbl"><span>角度增益 Kp_θ</span><b id="p3v">0.8</b></div>
-        <input type="range" id="p3" min="0.2" max="3" step="0.1" value="0.8"></div>
+      <div class="prow"><div class="lbl"><span>角度增益 Kp_θ</span><b id="p3v">0.65</b></div>
+        <input type="range" id="p3" min="0.2" max="2" step="0.05" value="0.65"></div>
       <div class="prow"><div class="lbl"><span style="color:var(--accent)">全局限速（跟随/遥控/台架/定距）</span><b><span id="p17v">0.32</span> m/s</b></div>
         <input type="range" id="p17" min="0.06" max="0.32" step="0.01" value="0.32"></div>
       <div class="prow"><div class="lbl"><span>最大速度（仅跟随）</span><b><span id="p4v">0.12</span> m/s</b></div>
@@ -565,7 +565,7 @@ const PREFIX    = 'web-';
 
 /* 车辆与控制器参数（与固件一致） */
 const CAR = { B:0.32, L:0.45, W:0.35, VMAX:0.321, TAU:0.12, DEAD:0.04 };
-const P = { dSet:1.5, kpD:1.2, kpTh:0.8, vMax:0.12, wMax:0.9, dbD:0.18, dbA:6, fov:360, noise:3.4, hilScale:0.6, hgt:0.5,
+const P = { dSet:1.5, kpD:1.2, kpTh:0.65, vMax:0.12, wMax:0.9, dbD:0.18, dbA:6, fov:360, noise:3.4, hilScale:0.6, hgt:0.5,
             avTrig:0.15, avRel:0.35, avRev:0.45, turnR:0.25, band:0.30, cap:0.321 };
 
 const S = {
