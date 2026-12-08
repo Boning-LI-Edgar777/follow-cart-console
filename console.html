@@ -398,6 +398,12 @@ footer kbd{
   <div class="spacer"></div>
   <div class="link"><span class="dot" id="dotB"></span><span id="txtB">broker 未连</span></div>
   <div class="link"><span class="dot" id="dotC"></span><span id="txtC">车 离线</span></div>
+  <button class="btn gear" id="btnReload" aria-label="刷新页面" title="刷新页面（绕过缓存）">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+      <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
+      <path d="M20 4v4h-4"/>
+    </svg>
+  </button>
   <button class="btn gear" id="btnGear" aria-label="参数设置">
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
       <circle cx="12" cy="12" r="3.2"/>
@@ -1418,6 +1424,13 @@ function openSheet(on){
   $('scrim').classList.toggle('on', on);
 }
 $('btnGear').onclick = ()=>openSheet(!$('sheet').classList.contains('on'));
+/* 刷新：独立窗口/PWA 没有浏览器刷新键，页面自带一个。
+   带时间戳查询参数强制绕过 CDN 缓存，保证拿到最新版 */
+$('btnReload').onclick = ()=>{
+  const u = new URL(location.href);
+  u.searchParams.set('_r', Date.now().toString(36));
+  location.replace(u);
+};
 $('btnApply').onclick = ()=>{
   lastCfg = ''; lastAvd = ''; lastVC = '';
   sendCfg();
