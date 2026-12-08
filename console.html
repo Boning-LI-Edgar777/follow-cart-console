@@ -76,21 +76,19 @@ header{
 .btn:hover{background:rgba(242,238,230,.06)}
 .btn.pri{background:var(--accent);border-color:var(--accent);color:#0F0E0C;font-weight:500}
 .btn.pri:hover{filter:brightness(1.08)}
-/* 安全悬浮簇：急停/暂停常驻右下拇指区（参考 DJI / 工业 HMI），不随布局滚动 */
+/* 安全坞：右栏面板自带的底行（在布局流内，不悬浮、不跨面板缝） */
 .rail{
-  position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;align-items:center;gap:10px;z-index:30;
-  padding:10px 9px;border-radius:999px;border:1px solid var(--line);
-  background:rgba(20,19,17,.62);backdrop-filter:blur(10px);
-  box-shadow:0 10px 28px rgba(0,0,0,.38);
+  flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;
+  padding:10px 14px;border-top:1px solid var(--line);background:rgba(23,22,20,.6);
 }
+.railcap{margin-right:auto;font-size:10px;letter-spacing:.18em;color:var(--faint)}
 .rbtn{
   border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;
-  font:11.5px/1 var(--sans);letter-spacing:.1em;text-indent:.1em;transition:.12s;
-  backdrop-filter:blur(8px);user-select:none;-webkit-user-select:none;touch-action:manipulation;
+  font:11px/1 var(--sans);letter-spacing:.1em;text-indent:.1em;transition:.12s;
+  user-select:none;-webkit-user-select:none;touch-action:manipulation;
 }
 .rbtn.pause{
-  width:46px;height:46px;border:1px solid rgba(217,164,65,.45);
+  width:40px;height:40px;border:1px solid rgba(217,164,65,.45);
   background:rgba(217,164,65,.10);color:var(--warn);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
 }
@@ -99,11 +97,11 @@ header{
 .rbtn.pause.go:hover{background:rgba(79,168,122,.22);border-color:rgba(79,168,122,.75)}
 /* 急停 = 蘑菇头质感：径向渐变穹顶 + 内高光 + 外圈警示晕 */
 .rbtn.estop{
-  width:62px;height:62px;border:0;
+  width:52px;height:52px;border:0;
   background:radial-gradient(circle at 34% 28%, #FF9078 0%, #E4573D 52%, #B23523 100%);
-  color:#fff;font-weight:600;font-size:13px;text-shadow:0 1px 2px rgba(0,0,0,.35);
-  box-shadow:0 6px 20px rgba(228,87,61,.32), 0 0 0 4px rgba(228,87,61,.12),
-    inset 0 -4px 8px rgba(0,0,0,.30), inset 0 2px 3px rgba(255,255,255,.28);
+  color:#fff;font-weight:600;font-size:12px;text-shadow:0 1px 2px rgba(0,0,0,.35);
+  box-shadow:0 4px 14px rgba(228,87,61,.30), 0 0 0 3px rgba(228,87,61,.12),
+    inset 0 -3px 6px rgba(0,0,0,.30), inset 0 2px 3px rgba(255,255,255,.28);
 }
 .rbtn.estop:hover{filter:brightness(1.07)}
 .rbtn.estop:active{
@@ -111,8 +109,8 @@ header{
   box-shadow:0 3px 10px rgba(228,87,61,.3), 0 0 0 4px rgba(228,87,61,.16),
     inset 0 3px 8px rgba(0,0,0,.35);
 }
-/* 给悬浮簇让出右下角，遥测/注入卡不被遮 */
-#side{padding-bottom:142px}
+/* 安全坞在面板内，滚动区自己让位 */
+.sidebody{padding-bottom:12px}
 
 /* ---------- 主布局 ---------- */
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 268px;gap:0}
@@ -158,7 +156,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
 .bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .1s}
 
 /* C 列：状态 */
-#side{background:var(--surface);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;min-height:0;padding:0}
+#side{background:var(--surface);overflow:hidden;min-height:0;padding:0}
+.sidebody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .rows{padding:10px 14px 4px}
 .row{display:flex;align-items:baseline;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line2)}
 .row:last-child{border-bottom:0}
@@ -203,7 +202,7 @@ input[type=range]::-webkit-slider-thumb{
 
 /* 底栏 */
 footer{
-  height:26px;flex:none;display:flex;align-items:center;gap:16px;padding:0 96px 0 18px;
+  height:26px;flex:none;display:flex;align-items:center;gap:16px;padding:0 18px;
   border-top:1px solid var(--line);background:rgba(23,22,20,.72);
   font-size:10.5px;color:var(--faint);letter-spacing:.02em;
 }
@@ -369,12 +368,12 @@ footer kbd{
   .seg button.on{background:rgba(255,107,44,.16);color:var(--accent);font-weight:600}
   /* 安全键并入底栏最右：永远在拇指区，且不遮任何内容 */
   .rail{
-    left:auto;right:0;bottom:0;flex-direction:row;gap:8px;align-items:center;
+    position:fixed;left:auto;right:0;bottom:0;z-index:26;gap:8px;justify-content:center;
     height:calc(50px + env(safe-area-inset-bottom));padding:0 10px env(safe-area-inset-bottom);
     background:rgba(23,22,20,.92);backdrop-filter:blur(12px);
     border:0;border-top:1px solid var(--line);border-left:1px solid var(--line);
-    border-radius:0;box-shadow:none;
   }
+  .railcap{display:none}
   .rbtn.pause{width:38px;height:38px;font-size:10.5px}
   .rbtn.estop{width:44px;height:44px;font-size:12px}
   body{padding-bottom:calc(50px + env(safe-area-inset-bottom))}
@@ -384,7 +383,7 @@ footer kbd{
   footer{display:none}
   main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 42dvh;overflow:hidden}
   #loop{display:none}
-  #side{border-top:1px solid var(--line);border-right:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:24px}
+  #side{border-top:1px solid var(--line);border-right:0}
   .zhead{height:30px}
   .dock{bottom:calc(10px + env(safe-area-inset-bottom))}
 }
@@ -398,14 +397,14 @@ footer kbd{
   .btn{height:28px;padding:0 9px;font-size:11px}
   .btn.gear{width:28px;height:28px}
   .connpill{height:28px;padding:0 9px;font-size:10.5px}
-  .rail{right:8px;bottom:calc(8px + env(safe-area-inset-bottom));gap:8px}
-  .rbtn.pause{width:40px;height:40px}
-  .rbtn.estop{width:54px;height:54px;font-size:12px}
-  #side{padding-bottom:118px}
+  .rail{padding:8px 10px;gap:8px}
+  .railcap{display:none}
+  .rbtn.pause{width:36px;height:36px;font-size:10px}
+  .rbtn.estop{width:46px;height:46px;font-size:11px}
   footer{display:none}
   main{grid-template-columns:minmax(0,1fr) 168px;grid-template-rows:minmax(0,1fr);overflow:hidden}
   #loop{display:none}
-  #side{border-right:0;overflow-y:auto;min-height:0}
+  #side{border-right:0;min-height:0}
   .zhead{height:26px}
   .zhead h2{font-size:11px}
   .dock{transform:translateX(-50%) scale(.86);bottom:calc(6px + env(safe-area-inset-bottom))}
@@ -478,12 +477,6 @@ footer kbd{
   </button>
 </header>
 
-<!-- 安全悬浮簇：常驻右下，任何模式/滚动位置都一键可达 -->
-<div class="rail">
-  <button class="rbtn pause" id="btnRunTop" title="暂停 / 继续">暂停</button>
-  <button class="rbtn estop" id="btnStop" title="急停：立即停车并锁定">急停</button>
-</div>
-
 <main>
   <section class="zone" id="stage">
     <div class="zhead"><span class="tag">A</span><h2>场地</h2><span class="hint" id="stageHint">拖动绿点设定目标</span></div>
@@ -540,6 +533,7 @@ footer kbd{
   </section>
 
   <aside class="zone" id="side">
+    <div class="sidebody">
     <div class="rows">
       <div class="row"><span class="k">模式</span><span class="v" id="sMode">跟随</span></div>
       <div class="row"><span class="k">传感器</span><span class="v" id="sSens">正常</span></div>
@@ -561,6 +555,13 @@ footer kbd{
     <div class="inject" id="inject">
       <div class="t">注入失效</div>
       <div class="s">模拟 UWB 丢失，观察降级</div>
+    </div>
+    </div>
+    <!-- 安全坞：右栏自带的底行，属于面板本体，不悬浮不跨缝 -->
+    <div class="rail">
+      <span class="railcap">安全控制</span>
+      <button class="rbtn pause" id="btnRunTop" title="暂停 / 继续">暂停</button>
+      <button class="rbtn estop" id="btnStop" title="急停：立即停车并锁定">急停</button>
     </div>
   </aside>
 </main>
@@ -1562,6 +1563,14 @@ log('控制台就绪 · 点「连接」接入 broker');
 requestAnimationFrame(loop);
 
 })();
+</script>
+<script>
+/* 注册 SW：满足 PWA 可安装条件 + 壳缓存（页面仍网络优先，不吃旧缓存） */
+if('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  });
+}
 </script>
 </body>
 </html>
