@@ -503,12 +503,12 @@ footer kbd{
         <input type="range" id="p11" min="0" max="1.2" step="0.05" value="0.5"></div>
 
       <div class="prow" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">
-        <div class="lbl"><span style="color:var(--accent)">避障触发距离</span><b><span id="p12v">0.15</span> m</b></div>
-        <input type="range" id="p12" min="0.08" max="0.50" step="0.01" value="0.15"></div>
-      <div class="prow"><div class="lbl"><span>避障解除距离</span><b><span id="p13v">0.35</span> m</b></div>
-        <input type="range" id="p13" min="0.20" max="0.90" step="0.01" value="0.35"></div>
-      <div class="prow"><div class="lbl"><span>后退速度（×满速）</span><b><span id="p14v">0.45</span></b></div>
-        <input type="range" id="p14" min="0.15" max="0.80" step="0.01" value="0.45"></div>
+        <div class="lbl"><span style="color:var(--accent)">前方停车距离</span><b><span id="p12v">0.25</span> m</b></div>
+        <input type="range" id="p12" min="0.15" max="0.50" step="0.01" value="0.25"></div>
+      <div class="prow"><div class="lbl"><span>后退目标距离（退到这才转）</span><b><span id="p13v">0.35</span> m</b></div>
+        <input type="range" id="p13" min="0.30" max="0.90" step="0.01" value="0.35"></div>
+      <div class="prow"><div class="lbl"><span>后退速度（m/s）</span><b><span id="p14v">0.15</span></b></div>
+        <input type="range" id="p14" min="0.05" max="0.30" step="0.01" value="0.15"></div>
       <div class="prow"><div class="lbl"><span>距离增益 Kp_d</span><b id="p2v">1.2</b></div>
         <input type="range" id="p2" min="0.2" max="3" step="0.1" value="1.2"></div>
       <div class="prow"><div class="lbl"><span>角度增益 Kp_θ</span><b id="p3v">0.55</b></div>
@@ -566,7 +566,7 @@ const PREFIX    = 'web-';
 /* 车辆与控制器参数（与固件一致） */
 const CAR = { B:0.32, L:0.45, W:0.35, VMAX:0.321, TAU:0.12, DEAD:0.04 };
 const P = { dSet:1.5, kpD:1.2, kpTh:0.55, vMax:0.12, wMax:0.9, dbD:0.18, dbA:6, fov:360, noise:3.4, hilScale:0.6, hgt:0.5,
-            avTrig:0.15, avRel:0.35, avRev:0.45, turnR:0.25, band:0.30, cap:0.321 };
+            avTrig:0.25, avRel:0.35, avRev:0.15, turnR:0.25, band:0.30, cap:0.321 };
 
 const S = {
   mode:'remote', running:true, link:false, live:false,
