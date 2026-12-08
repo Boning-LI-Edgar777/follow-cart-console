@@ -50,16 +50,20 @@ header{
 .seg button:hover{color:var(--text);background:rgba(242,238,230,.04)}
 .seg button.on{color:#0F0E0C;background:var(--accent);font-weight:500}
 .spacer{flex:1}
-.link{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);transition:.25s}
 .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(79,168,122,.16)}
 .dot.bad{background:var(--danger);box-shadow:0 0 0 3px rgba(228,87,61,.16)}
 .dot.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(217,164,65,.16)}
-.statbar{
-  flex:none;display:flex;align-items:center;gap:10px;padding:5px 14px;
-  border-bottom:1px solid var(--line);background:rgba(23,22,20,.5);
+/* 连接胶囊：状态+操作合一（参考 QGC / 原生 App 的连接 pill） */
+.connpill{
+  display:flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:17px;
+  border:1px solid var(--line);background:transparent;color:var(--muted);
+  font:12px var(--sans);cursor:pointer;transition:.15s;white-space:nowrap;
 }
-.statbar .btn.gear{width:30px;height:30px}
+.connpill:hover{background:rgba(242,238,230,.06)}
+.connpill.warn{border-color:rgba(217,164,65,.5);color:var(--warn)}
+.connpill.on{border-color:rgba(79,168,122,.5);color:var(--ok)}
+.btn.gear{width:34px;height:34px;padding:0;display:flex;align-items:center;justify-content:center}
 .lagchip{
   font-family:var(--mono);font-size:10.5px;color:var(--faint);
   border:1px solid var(--line);border-radius:6px;padding:3px 8px;white-space:nowrap;
@@ -72,11 +76,31 @@ header{
 .btn:hover{background:rgba(242,238,230,.06)}
 .btn.pri{background:var(--accent);border-color:var(--accent);color:#0F0E0C;font-weight:500}
 .btn.pri:hover{filter:brightness(1.08)}
-.btn.stop{
-  background:rgba(228,87,61,.14);border-color:rgba(228,87,61,.55);color:#F0806A;
-  font-weight:500;letter-spacing:.06em;height:38px;padding:0 18px;
+/* 安全悬浮簇：急停/暂停常驻右下拇指区（参考 DJI / 工业 HMI），不随布局滚动 */
+.rail{
+  position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;align-items:center;gap:10px;z-index:30;
 }
-.btn.stop:hover{background:rgba(228,87,61,.26)}
+.rbtn{
+  border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  font:12px/1 var(--sans);letter-spacing:.05em;transition:.12s;
+  backdrop-filter:blur(8px);user-select:none;-webkit-user-select:none;touch-action:manipulation;
+}
+.rbtn.pause{
+  width:46px;height:46px;border:1px solid rgba(217,164,65,.6);
+  background:rgba(217,164,65,.14);color:var(--warn);
+}
+.rbtn.pause:hover{background:rgba(217,164,65,.26)}
+.rbtn.pause.go{border-color:rgba(79,168,122,.6);background:rgba(79,168,122,.14);color:var(--ok)}
+.rbtn.pause.go:hover{background:rgba(79,168,122,.26)}
+.rbtn.estop{
+  width:62px;height:62px;border:2px solid #F0806A;background:var(--danger);
+  color:#fff;font-weight:600;font-size:13px;box-shadow:0 4px 18px rgba(228,87,61,.35);
+}
+.rbtn.estop:hover{filter:brightness(1.1)}
+.rbtn.estop:active{transform:scale(.94)}
+/* 给悬浮簇让出右下角，遥测/注入卡不被遮 */
+#side{padding-bottom:142px}
 
 /* ---------- 主布局 ---------- */
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 268px;gap:0}
@@ -167,7 +191,7 @@ input[type=range]::-webkit-slider-thumb{
 
 /* 底栏 */
 footer{
-  height:26px;flex:none;display:flex;align-items:center;gap:16px;padding:0 18px;
+  height:26px;flex:none;display:flex;align-items:center;gap:16px;padding:0 96px 0 18px;
   border-top:1px solid var(--line);background:rgba(23,22,20,.72);
   font-size:10.5px;color:var(--faint);letter-spacing:.02em;
 }
@@ -252,7 +276,8 @@ footer kbd{
 .sheet-b{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 14px 18px}
 .btn:active{ transform: translateY(1px) scale(.985); }
 .btn.pri:active{ background:#e85d20; }
-.btn.stop:active{ background:#c53f2e; }
+.rbtn.estop:active{ background:#c53f2e; }
+.connpill:active{ transform:scale(.97); }
 .btn:focus-visible, .dbtn:focus-visible, .dpre:focus-visible{
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
@@ -316,28 +341,35 @@ footer kbd{
 
 /* ===== 竖屏手机 / 窄屏 ===== */
 @media (max-width:860px) and (orientation:portrait){
-  header{
-    height:auto;min-height:52px;flex-wrap:wrap;align-content:center;
-    padding:7px 10px;gap:6px 8px;
-  }
-  header .brand{order:1;flex:0 0 auto}
+  /* header 的 backdrop-filter 会把 fixed 子元素困在 header 里，竖屏必须关掉 */
+  header{height:48px;gap:8px;padding:0 10px;backdrop-filter:none;-webkit-backdrop-filter:none}
   .brand i{display:none}
   .brand b{font-size:13.5px}
-  /* 模式切换独占第二行，保证三个选项都完整可点 */
-  header .seg{order:4;flex:1 1 100%;margin:0;width:100%}
-  .seg button{flex:1 1 0;height:34px;padding:0 6px;font-size:12px}
-  header .spacer{order:2;flex:1 1 auto}
-  header .link{order:3;flex:0 0 auto}
-  header .btn{order:3}   /* 暂停/急停跟品牌同一行，模式切换独占第二行，省一行高度 */
-  .link #linkTxt{display:none}
+  /* 模式切换 = 底部标签栏（原生 App 惯例），拇指操作；右侧让位给安全键 */
+  .seg{
+    position:fixed;left:0;right:112px;bottom:0;z-index:25;margin:0;
+    height:calc(50px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);
+    border:0;border-top:1px solid var(--line);border-radius:0;
+    background:rgba(23,22,20,.92);backdrop-filter:blur(12px);
+  }
+  .seg button{flex:1 1 0;height:50px;padding:0 6px;font-size:12.5px}
+  .seg button+button{border-left:1px solid var(--line2)}
+  /* 安全键并入底栏最右：永远在拇指区，且不遮任何内容 */
+  .rail{
+    left:auto;right:0;bottom:0;flex-direction:row;gap:8px;align-items:center;
+    height:calc(50px + env(safe-area-inset-bottom));padding:0 10px env(safe-area-inset-bottom);
+    background:rgba(23,22,20,.92);backdrop-filter:blur(12px);border-top:1px solid var(--line);
+  }
+  .rbtn.pause{width:38px;height:38px;font-size:11px}
+  .rbtn.estop{width:44px;height:44px;font-size:12px;box-shadow:none}
+  body{padding-bottom:calc(50px + env(safe-area-inset-bottom))}
   .btn{height:30px;padding:0 10px;font-size:11.5px}
-  .btn.stop{height:32px;padding:0 12px;letter-spacing:0}
-  .statbar{padding:4px 10px;gap:8px}
-  .statbar .btn.gear{width:28px;height:28px}
+  .btn.gear{width:30px;height:30px}
+  .connpill{height:30px;padding:0 10px;font-size:11px}
   footer{display:none}
   main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 42dvh;overflow:hidden}
   #loop{display:none}
-  #side{border-top:1px solid var(--line);border-right:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #side{border-top:1px solid var(--line);border-right:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:24px}
   .zhead{height:30px}
   .dock{bottom:calc(10px + env(safe-area-inset-bottom))}
 }
@@ -349,7 +381,12 @@ footer kbd{
   .brand b{font-size:12.5px}
   .seg button{height:26px;padding:0 9px;font-size:11px}
   .btn{height:28px;padding:0 9px;font-size:11px}
-  .btn.stop{height:30px;padding:0 11px;letter-spacing:0}
+  .btn.gear{width:28px;height:28px}
+  .connpill{height:28px;padding:0 9px;font-size:10.5px}
+  .rail{right:8px;bottom:calc(8px + env(safe-area-inset-bottom));gap:8px}
+  .rbtn.pause{width:40px;height:40px}
+  .rbtn.estop{width:54px;height:54px;font-size:12px}
+  #side{padding-bottom:118px}
   footer{display:none}
   main{grid-template-columns:minmax(0,1fr) 168px;grid-template-rows:minmax(0,1fr);overflow:hidden}
   #loop{display:none}
@@ -408,28 +445,28 @@ footer kbd{
     <button data-m="remote" class="on">遥控</button>
   </div>
   <div class="spacer"></div>
-  <button class="btn pri" id="btnRunTop">暂停</button>
-  <button class="btn stop" id="btnStop">急　停</button>
-</header>
-
-<div class="statbar">
-  <button class="btn gear" id="btnGear" aria-label="参数设置" title="参数设置">
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
-      <circle cx="12" cy="12" r="3.2"/>
-      <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>
-    </svg>
-  </button>
+  <span class="lagchip" id="lagChip" title="车端上报链路时延">— ms</span>
   <button class="btn gear" id="btnReload" aria-label="刷新页面" title="刷新页面（绕过缓存）">
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
       <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
       <path d="M20 4v4h-4"/>
     </svg>
   </button>
-  <div class="link"><span class="dot" id="dotB"></span><span id="txtB">broker 未连</span></div>
-  <div class="link"><span class="dot" id="dotC"></span><span id="txtC">车 离线</span></div>
-  <div class="spacer"></div>
-  <span class="lagchip" id="lagChip" title="车端上报链路时延">— ms</span>
-  <button class="btn" id="btnConn">连接</button>
+  <button class="connpill" id="btnConn" title="点击连接 broker">
+    <span class="dot" id="connDot"></span><span id="connTxt">未连接</span>
+  </button>
+  <button class="btn gear" id="btnGear" aria-label="参数设置" title="参数设置">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
+      <circle cx="12" cy="12" r="3.2"/>
+      <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>
+    </svg>
+  </button>
+</header>
+
+<!-- 安全悬浮簇：常驻右下，任何模式/滚动位置都一键可达 -->
+<div class="rail">
+  <button class="rbtn pause" id="btnRunTop" title="暂停 / 继续">暂停</button>
+  <button class="rbtn estop" id="btnStop" title="急停：立即停车并锁定">急停</button>
 </div>
 
 <main>
@@ -962,6 +999,16 @@ function carOnline(){
   return S.link && S.lastRx > 0 && (Date.now() - S.lastRx) < 2500;
 }
 
+/* 连接胶囊：一个控件同时表达 broker/车 状态与连接操作 */
+function refreshConn(){
+  const p = $('btnConn'), d = $('connDot'), t = $('connTxt');
+  if(!p) return;
+  if(carOnline()){ d.className='dot on';   t.textContent='车在线'; p.className='connpill on'; }
+  else if(S.link){ d.className='dot warn'; t.textContent='车离线'; p.className='connpill warn'; }
+  else           { d.className='dot';      t.textContent='未连接'; p.className='connpill'; }
+  p.title = S.link ? '点击断开 broker' : '点击连接 broker';
+}
+
 let wasCarOn = false;
 function hud(){
   const carOn = carOnline();
@@ -969,10 +1016,7 @@ function hud(){
   if(!wasCarOn && carOn) log('车端已上线');
   wasCarOn = carOn;
 
-  const c = $('dotC'), t = $('txtC');
-  if(carOn){ c.className = 'dot on'; t.textContent = '车 在线'; }
-  else if(S.link){ c.className = 'dot warn'; t.textContent = '车 离线'; }
-  else { c.className = 'dot'; t.textContent = '车 —'; }
+  refreshConn();
 
   /* 数据源徽标 */
   const bs = $('bSrc');
@@ -1092,7 +1136,7 @@ let cli = null, lastPub = 0;
 
 function connect(){
   if(cli) return;
-  $('txtB').textContent = '连接中…';
+  $('connTxt').textContent = '连接中…'; $('connDot').className = 'dot warn';
   cli = mqtt.connect(BROKER, {
     clientId: PREFIX + Math.random().toString(16).slice(2,8),
     clean:true, connectTimeout:8000, reconnectPeriod:3000, keepalive:30
@@ -1100,9 +1144,7 @@ function connect(){
 
   cli.on('connect', ()=>{
     S.link = true;
-    $('dotB').classList.add('on');
-    $('txtB').textContent = 'broker 已连';
-    $('btnConn').textContent = '断开';
+    refreshConn();
     cli.subscribe(TOPIC_ST);
     log('broker 已连接，等待车端上报…');
     setTimeout(()=>{
@@ -1159,11 +1201,13 @@ function connect(){
 
   cli.on('close', ()=>{
     S.link = false; S.live = false;
-    $('dotB').classList.remove('on');
-    $('txtB').textContent = 'broker 未连';
-    $('btnConn').textContent = '连接';
+    refreshConn();
   });
-  cli.on('error', ()=>{ $('txtB').textContent = '连接失败'; });
+  cli.on('error', ()=>{
+    const d = $('connDot'), t = $('connTxt');
+    if(d) d.className = 'dot bad';
+    if(t) t.textContent = '连接失败';
+  });
 }
 
 /* ---------- 下发模式 / 参数 ---------- */
@@ -1263,7 +1307,8 @@ function syncRunBtn(){
   const b = $('btnRunTop');
   if(!b) return;
   b.textContent = S.running ? '暂停' : '开始';
-  b.classList.toggle('pri', S.running);
+  b.classList.toggle('go', !S.running);
+  b.title = S.running ? '暂停跟随/导航' : '开始运行';
 }
 
 function estop(){
@@ -1305,8 +1350,7 @@ $('btnConn').onclick = ()=>{
     if(S.link){ cli.publish(TOPIC_CMD,'stop'); S.running = false; syncRunBtn(); }
     setTimeout(()=>{ cli.end(true); }, 120);
     cli=null; S.link=false; S.live=false; S.lastRx=0;
-    $('dotB').classList.remove('on'); $('txtB').textContent='broker 未连';
-    $('btnConn').textContent='连接'; return; }
+    refreshConn(); return; }
   connect();
 };
 /* ---------- 屏幕方向键（触屏用） ---------- */
