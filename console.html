@@ -706,7 +706,7 @@ footer kbd{
 
 
 <footer>
-  <span>拖绿点设目标</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
+  <span id="footTip">拖绿点设目标</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
   <span id="footVer" style="opacity:.45">build 2026-12-10a · fw v12.46</span>
@@ -1728,6 +1728,7 @@ function setMode(m){
   if(cli && S.link){ cli.publish(TOPIC_CMD,'stop'); }   /* 先停车 */
   if(m!=='nav') sendMode();     /* 导航等「开始」时再切，免得空模式挡住遥控 */
   $('stageTitle').textContent = m==='nav' ? '地图' : '场地';
+  $('footTip').textContent = m==='nav' ? '点地图选目标' : '拖绿点设目标';
   $('stageHint').textContent = m==='nav' ? '点地图选目标'
       : m==='remote' ? (isCoarse ? '用右下方向键驾驶' : 'WASD 直接驾驶')
       : '拖动绿点设定目标';
