@@ -536,10 +536,10 @@ footer kbd{
         <div class="card">
           <h3>真实地图 · 高德</h3>
           <p>这里要一个高德 <b>Web 端 (JS API)</b> 的 Key。<br>
-             只存在这台机器的浏览器里，不写进代码；<br>
-             安全密钥（securityJsCode）可留空。</p>
+             只存在这台机器的浏览器里，不写进代码。<br>
+             新版控制台建 Key 会同时给一个 <b>安全密钥</b>，建议一起填上。</p>
           <input id="amapKeyIn" placeholder="高德 JS API Key（32 位）" autocomplete="off" spellcheck="false">
-          <input id="amapSecIn" placeholder="securityJsCode（可留空）" autocomplete="off" spellcheck="false">
+          <input id="amapSecIn" placeholder="securityJsCode 安全密钥（建议填）" autocomplete="off" spellcheck="false">
           <button id="amapOk">保存并加载地图</button>
           <div id="gmapErr"></div>
         </div>
