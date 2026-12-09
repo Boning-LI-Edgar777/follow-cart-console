@@ -1283,6 +1283,7 @@ function syncMap(){
   $('stage').classList.toggle('navmap', on);
   if(on){
     $('gmapCfg').classList.remove('on');
+    gMapCentered = false;                 /* 重新进来就跟着车走一次 */
     loadMap();
     setTimeout(()=>{ if(gMap){ gMap.resize(); } }, 80);
     mapTick(true);
