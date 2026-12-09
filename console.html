@@ -642,6 +642,7 @@ footer kbd{
   <span>拖绿点设目标</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-09b</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -1168,6 +1169,9 @@ function connect(){
 
   cli.on('connect', ()=>{
     S.link = true;
+    /* 安全：连上的这一刻一律回到"暂停"。离线时点过「开始」（只是跑本地模型）也不会带过来，
+       否则一连上就按旧状态发速度，车直接走。 */
+    S.running = false; S.estop = false; syncRunBtn();
     refreshConn();
     cli.subscribe(TOPIC_ST);
     log('broker 已连接，等待车端上报…');
@@ -1598,7 +1602,7 @@ syncRunBtn();
 paintSpeed();
 setMode(S.mode);        /* 应用默认模式（遥控）：高亮 / 提示 / 方向键 */
 syncPad();
-log('控制台就绪 · 点「连接」接入 broker');
+log('控制台就绪 · 默认暂停（点「开始」才发指令）· 点「连接」接入 broker');
 requestAnimationFrame(loop);
 
 })();

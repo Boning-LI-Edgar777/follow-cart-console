@@ -1,7 +1,7 @@
 /* 跟随小车控制台 Service Worker
    作用：1) 满足 Chrome/Edge 的 PWA 可安装条件（需带 fetch 处理的 SW）
          2) 壳资源离线缓存，页面走网络优先保证每次拿到新版 */
-const V = 'follow-cart-shell-v1';
+const V = 'follow-cart-shell-v2';
 const SHELL = [
   './',
   './console.html',
@@ -35,10 +35,13 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;   /* broker / CDN 不接管 */
 
-  /* 页面：网络优先，断网才回缓存 */
+  /* 页面：网络优先，断网才回缓存。
+     no-store 是关键：GitHub Pages 给 HTML 的 max-age 是 600s，走普通 fetch 会拿到
+     十分钟内的旧页面（改完推送后打开还是老版，就是这个原因）。这里强制绕过 HTTP 缓存。 */
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req).then((res) => {
+      fetch(new Request(req.url, {cache: 'no-store', credentials: 'same-origin'}))
+      .then((res) => {
         const copy = res.clone();
         caches.open(V).then((c) => c.put(req, copy));
         return res;
