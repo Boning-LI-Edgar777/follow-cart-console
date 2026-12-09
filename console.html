@@ -543,6 +543,8 @@ footer kbd{
       <div class="row"><span class="k">传感器</span><span class="v" id="sSens">正常</span></div>
       <div class="row"><span class="k">安全等级</span><span class="v ok" id="sSafe">L0</span></div>
       <div class="row"><span class="k">角度</span><span class="v" id="sAng">—</span></div>
+      <div class="row"><span class="k">磁航向</span><span class="v" id="sHd">—</span></div>
+      <div class="row"><span class="k">导航</span><span class="v" id="sNav">待机</span></div>
       <div class="row"><span class="k">时延</span><span class="v" id="sLag">—</span></div>
       <div class="row"><span class="k">里程</span><span class="v" id="sOdo">—</span></div>
     </div>
@@ -642,7 +644,7 @@ footer kbd{
   <span>拖绿点设目标</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-09b</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-09d · fw v12.45</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -672,6 +674,8 @@ const S = {
   vSm:{L:0,R:0}, src:'model', trailAt:0, lastTrailX:0, lastTrailY:0, uwbAt:0,
   fD:undefined, fA:undefined,
   cmdL:0, cmdR:0, mag:0,
+  /* v12.44 车端磁力计 + 固件导航 */
+  hd:null, magOk:0, nx:0, ny:0, navD:null, navSent:false, navGoal:null,
   lastRx:0, lag:0, sentAt:0,
   safe:'L0', lostAt:0,
   t:0
@@ -930,6 +934,20 @@ function draw(){
     cx.lineWidth = 1.5; cx.stroke();
   });
 
+  /* 导航：车 → 目标虚线 + 剩余距离（车端算的 nd，没收到就本地量） */
+  if(S.mode === 'nav' && S.wps[0]){
+    const w = S.wps[0];
+    cx.save();
+    cx.setLineDash([5,5]);
+    cx.beginPath(); cx.moveTo(px(S.car.x),py(S.car.y)); cx.lineTo(px(w.x),py(w.y));
+    cx.strokeStyle = 'rgba(255,107,44,.45)'; cx.lineWidth = 1.5; cx.stroke();
+    cx.restore();
+    const rem = (typeof S.navD === 'number') ? S.navD : Math.hypot(w.x-S.car.x, w.y-S.car.y);
+    cx.fillStyle = 'rgba(255,107,44,.95)';
+    cx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    cx.fillText(rem.toFixed(2)+' m', px(w.x)+9, py(w.y)-9);
+  }
+
   /* UWB 视场 */
   if(P.fov < 359){
     cx.save();
@@ -1096,6 +1114,26 @@ function hud(){
   $('sSens').className = 'v ' + (S.sens.valid?'ok':'bad');
   $('sAng').textContent = S.sens.valid ? (S.sens.a>=0?'+':'')+S.sens.a.toFixed(1)+'°' : '—';
   $('sAng').className = 'v ' + (S.sens.valid?(Math.abs(S.sens.a)<6?'ok':Math.abs(S.sens.a)<20?'warn':'bad'):'');
+
+  /* v12.44：磁航向与导航状态 */
+  const hdOk = (typeof S.hd === 'number') && S.magOk;
+  if($('sHd')){
+    $('sHd').textContent = hdOk ? S.hd.toFixed(0)+'°' : '—';
+    $('sHd').className = 'v ' + (hdOk ? 'ok' : '');
+    $('sHd').title = hdOk ? '车头相对零偏方向（0°=北，顺时针）' : '磁力计未就绪';
+  }
+  if($('sNav')){
+    if(S.mode !== 'nav') $('sNav').textContent = '待机';
+    else if(S.running && typeof S.navD === 'number') $('sNav').textContent = '剩 '+S.navD.toFixed(2)+' m';
+    else if(S.running) $('sNav').textContent = '执行中';
+    else $('sNav').textContent = '待机';
+  }
+  /* 到位自动收手：车端走到点会回 stop，按钮也回到「开始」，不让它一直亮着"运行" */
+  if(S.mode === 'nav' && S.running && S.navSent &&
+     ((typeof S.navD === 'number' && S.navD < 0.12) || S.carMode === 'stop')){
+    S.running = false; S.navSent = false; syncRunBtn();
+    log('导航结束（到位）');
+  }
   $('sLag').textContent = carOn ? (S.lag ? S.lag+' ms' : '—') : '车离线';
   const lc = $('lagChip');
   if(lc) lc.textContent = carOn ? (S.lag ? S.lag+' ms' : '— ms') : '离线';
@@ -1184,13 +1222,31 @@ function connect(){
 
   cli.on('message', (t,p)=>{
     if(t !== TOPIC_ST) return;
-    S.lastRx = Date.now();
-    if(S.lastPubAt) S.lag = Math.min(9999, Date.now() - S.lastPubAt);
-    if(!S.live){ S.live = true; log('收到车端数据，切换到真车'); }
-    /* 兼容三种格式：key=value、JSON、旧的 L=.. R=.. */
-    const txt = p.toString();
-    let j = {};
-    if(txt.trim().startsWith('{')){
+    onStateText(p.toString());
+  });
+
+  cli.on('close', ()=>{
+    S.link = false; S.live = false;
+    refreshConn();
+  });
+  cli.on('error', ()=>{
+    const d = $('connDot'), t = $('connTxt');
+    if(d) d.className = 'dot bad';
+    if(t) t.textContent = '连接失败';
+  });
+}
+
+/* 一条车端 state 文本 → 界面状态。单独成函数：MQTT 收到就调它，
+   台架/调试也能直接喂一条假数据自测（onStateText('mode=nav,hd=337,...')） */
+function onStateText(txt){
+  S.lastRx = Date.now();
+  if(S.lastPubAt) S.lag = Math.min(9999, Date.now() - S.lastPubAt);
+  if(!S.live){ S.live = true; log('收到车端数据，切换到真车'); }
+  /* 兼容三种格式：key=value、JSON、旧的 L=.. R=.. */
+  const mm = /(?:^|,)mode=([a-z]+)/.exec(txt);     /* 车端模式字符串单独记一份 */
+  if(mm) S.carMode = mm[1];
+  let j = {};
+  if(txt.trim().startsWith('{')){
       try{ j = JSON.parse(txt); }catch(e){ j = {}; }
     } else if(txt.indexOf('=') >= 0){
       txt.split(',').forEach(kv=>{
@@ -1214,8 +1270,12 @@ function connect(){
         el.textContent = (j.l*vm||0).toFixed(2) + ' / ' + (j.r*vm||0).toFixed(2);
       }
       const eo = document.getElementById('vOdo');
-      if(eo && typeof j.od === 'number')
-        eo.textContent = j.od.toFixed(2) + ' m / ' + (j.th||0).toFixed(0) + '°';
+      if(eo && typeof j.od === 'number'){
+        /* 有磁力计就显示磁航向（0°=北），没有才退回里程计姿态角 */
+        const hs = (typeof j.hd === 'number' && !isNaN(j.hd))
+          ? j.hd.toFixed(0) + '°磁' : (j.th || 0).toFixed(0) + '°';
+        eo.textContent = j.od.toFixed(2) + ' m / ' + hs;
+      }
       /* 实测速度：车端 vl/vr 就是编码器算出来的 m/s；两轮差 >5cm/s 标红 */
       const ee = document.getElementById('vEnc');
       if(ee && typeof j.vl === 'number' && typeof j.vr === 'number'){
@@ -1223,6 +1283,10 @@ function connect(){
         ee.style.color = (Math.abs(j.vl - j.vr) > 0.05) ? '#E4573D' : '';
       }
     }
+    /* v12.44：磁航向 / 固件导航位姿 */
+    if(typeof j.hd === 'number' && !isNaN(j.hd)){ S.hd = j.hd; S.magOk = (j.mg|0); }
+    if(typeof j.nx === 'number'){ S.nx = j.nx; S.ny = j.ny || 0; }
+    if(typeof j.nd === 'number'){ S.navD = j.nd; }
     if(j.uwb === 1 && typeof j.d === 'number' && !isNaN(j.d)){
       S.fD = j.d; S.fA = j.a || 0;
       S.sens = { d:j.d, a:j.a||0, valid:true, src:'uwb' };
@@ -1231,23 +1295,14 @@ function connect(){
     } else {
       S.uwbAt = 0;                          // 车端明确报告无标签
     }
-  });
-
-  cli.on('close', ()=>{
-    S.link = false; S.live = false;
-    refreshConn();
-  });
-  cli.on('error', ()=>{
-    const d = $('connDot'), t = $('connTxt');
-    if(d) d.className = 'dot bad';
-    if(t) t.textContent = '连接失败';
-  });
 }
 
 /* ---------- 下发模式 / 参数 ---------- */
 function sendMode(){
   if(!cli || !S.link) return;
-  const m = S.mode === 'follow' ? 'follow' : S.mode === 'remote' ? 'remote' : 'stop';
+  /* nav 只切模式；具体航点由 publish() 在"开始"后发一次 nav=前,左 */
+  const m = (S.mode === 'follow' || S.mode === 'nav') ? S.mode
+          : S.mode === 'remote' ? 'remote' : 'stop';
   cli.publish(TOPIC_CMD, 'mode=' + m);
   log('下发模式 → ' + m);
 }
@@ -1284,6 +1339,24 @@ function publish(){
     if(t - lastPub < 1000){ return; }
     lastPub = t;
     cli.publish(TOPIC_CMD, 'mode=follow');
+    return;
+  }
+  if(S.mode === 'nav'){
+    /* v12.44 车端导航：只在"开始"时下发一次「前 dx 米、左 dy 米」，
+       之后由固件用磁力计 + 编码器闭环走到点。网页不再每 100ms 抢方向 ——
+       以前那套浏览器闭环，网络一抖车就画龙。 */
+    if(!S.running || S.navSent) return;
+    const wp = S.wps[0];
+    if(!wp){ return; }
+    const th = S.car.th;                       /* 数学角：逆时针为正 */
+    const dx = wp.x - S.car.x, dy = wp.y - S.car.y;
+    const fwd  =  dx*Math.cos(th) + dy*Math.sin(th);
+    const left = -dx*Math.sin(th) + dy*Math.cos(th);
+    cli.publish(TOPIC_CMD, 'nav='+fwd.toFixed(2)+','+left.toFixed(2));
+    S.navSent = true;
+    S.navGoal = {x:wp.x, y:wp.y};
+    S.lastPubAt = Date.now();
+    log('导航下发：前 '+fwd.toFixed(2)+' m、左 '+left.toFixed(2)+' m（车端闭环）');
     return;
   }
   const now = performance.now();
@@ -1341,9 +1414,9 @@ function setMode(m){
   S.estop = false;                     /* 显式切模式才解除急停锁存（与固件 g_estop 一致） */
   syncRunBtn();
   [...$('modeSeg').children].forEach(b=>b.classList.toggle('on', b.dataset.m===m));
-  if(m==='nav'){ S.wps=[]; S.wpIdx=0; }
+  if(m==='nav'){ S.wps=[]; S.wpIdx=0; S.navSent=false; S.navD=null; S.navGoal=null; }
   if(cli && S.link){ cli.publish(TOPIC_CMD,'stop'); }   /* 先停车 */
-  sendMode();                                           /* 再说明模式 */
+  if(m!=='nav') sendMode();     /* 导航等「开始」时再切，免得空模式挡住遥控 */
   $('stageHint').textContent = m==='nav' ? '点画布添加航点'
       : m==='remote' ? (isCoarse ? '用右下方向键驾驶' : 'WASD 直接驾驶')
       : '拖动绿点设定目标';
@@ -1366,8 +1439,12 @@ function syncRunBtn(){
 function estop(){
   S.running = false;
   S.estop = true;
+  S.navSent = false;
   syncRunBtn();
-  if(cli && S.link){ cli.publish(TOPIC_CMD,'stop'); }
+  if(cli && S.link){
+    cli.publish(TOPIC_CMD,'stop');
+    if(S.mode === 'nav') cli.publish(TOPIC_CMD,'navstop');   /* 导航必须显式撤航点 */
+  }
   log('急停');
 }
 
@@ -1378,6 +1455,7 @@ cv.addEventListener('pointerdown', e=>{
   if(S.mode==='nav'){
     S.wps.push({x,y});
     if(S.wpIdx>=S.wps.length) S.wpIdx = S.wps.length-1;
+    S.navSent = false; S.navD = null;          /* 允许再点一次改目标 */
     log('航点 +1（共 '+S.wps.length+'）');
   } else {
     /* 只有点在绿点附近（24px 内）才算抓取，避免误触把目标拖走 */
@@ -1443,10 +1521,19 @@ $('btnStop').onclick = estop;
 $('btnRunTop').onclick = ()=>{
   S.running = !S.running;
   S.estop = false;
+  if(!S.running) S.navSent = false;      /* 暂停后重新开始要能再下发一次目标 */
   syncRunBtn();
   if(cli && S.link){
-    if(S.running){ sendMode(); }          /* 恢复运行：显式重发模式，解除急停锁存 */
-    else         { cli.publish(TOPIC_CMD,'stop'); }
+    if(!S.running){
+      cli.publish(TOPIC_CMD,'stop');
+      if(S.mode === 'nav') cli.publish(TOPIC_CMD,'navstop');   /* 导航要显式撤航点 */
+    } else if(S.mode === 'nav'){
+      /* 导航：先给模式，再由 publish() 发一次航点 */
+      cli.publish(TOPIC_CMD,'mode=nav');
+      if(!S.wps[0]) toast('先在画布上点一个目标点');
+    } else {
+      sendMode();          /* 其它模式：显式重发，解除急停锁存 */
+    }
   }
   toast(S.running ? '已恢复运行' : '已暂停', S.running ? 'ok' : '');
 };
