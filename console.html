@@ -675,7 +675,7 @@ const S = {
   fD:undefined, fA:undefined,
   cmdL:0, cmdR:0, mag:0,
   /* v12.44 车端磁力计 + 固件导航 */
-  hd:null, magOk:0, nx:0, ny:0, navD:null, navSent:false, navGoal:null,
+  hd:null, magOk:0, nx:0, ny:0, navD:null, navSent:false, navGoal:null, navSentAt:0,
   lastRx:0, lag:0, sentAt:0,
   safe:'L0', lostAt:0,
   t:0
@@ -1128,11 +1128,14 @@ function hud(){
     else if(S.running) $('sNav').textContent = '执行中';
     else $('sNav').textContent = '待机';
   }
-  /* 到位自动收手：车端走到点会回 stop，按钮也回到「开始」，不让它一直亮着"运行" */
-  if(S.mode === 'nav' && S.running && S.navSent &&
+  /* 到位自动收手：车端走到点会回 stop，按钮也回到「开始」，不让它一直亮着"运行"。
+     给 1.2 s 宽限：刚按下「开始」时收到的可能还是上一条 stop，别自己把自己停了。 */
+  if(S.mode === 'nav' && S.running && S.navSent && Date.now() - S.navSentAt > 1200 &&
      ((typeof S.navD === 'number' && S.navD < 0.12) || S.carMode === 'stop')){
     S.running = false; S.navSent = false; syncRunBtn();
-    log('导航结束（到位）');
+    log((typeof S.navD === 'number' && S.navD < 0.12)
+        ? '导航结束（到位）'
+        : '车端没接这条航点：看串口 [NAV] 提示（磁力计/符号/距离）');
   }
   $('sLag').textContent = carOn ? (S.lag ? S.lag+' ms' : '—') : '车离线';
   const lc = $('lagChip');
@@ -1354,6 +1357,7 @@ function publish(){
     const left = -dx*Math.sin(th) + dy*Math.cos(th);
     cli.publish(TOPIC_CMD, 'nav='+fwd.toFixed(2)+','+left.toFixed(2));
     S.navSent = true;
+    S.navSentAt = Date.now();
     S.navGoal = {x:wp.x, y:wp.y};
     S.lastPubAt = Date.now();
     log('导航下发：前 '+fwd.toFixed(2)+' m、左 '+left.toFixed(2)+' m（车端闭环）');
