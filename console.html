@@ -283,6 +283,17 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
 #gmapCard .rc-btns button:hover{border-color:rgba(255,107,44,.45)}
 #gmapCard .rc-btns #rcGo{background:var(--accent);border-color:var(--accent);color:#1a1206;font-weight:600}
 #gmapCard .rc-btns #rcGo:disabled{opacity:.4;cursor:not-allowed}
+#gmapCard .rc-btns #rcTake{border-color:rgba(228,87,61,.55);color:#ff9f8a;font-weight:600}
+#gmapCard .rc-btns #rcTake:hover{background:rgba(228,87,61,.14);border-color:rgba(228,87,61,.8)}
+#gmapCard.take{border-color:rgba(228,87,61,.55)}
+#gmapCtl #navTake{
+  width:42px;height:42px;padding:0;border-radius:10px;cursor:pointer;
+  font:600 11px/1 var(--sans);letter-spacing:.06em;
+  color:#ff9f8a;background:rgba(228,87,61,.16);
+  border:1px solid rgba(228,87,61,.55);
+}
+#gmapCtl #navTake:hover{background:rgba(228,87,61,.26)}
+#gmapCtl #navTake.on{background:var(--danger);border-color:var(--danger);color:#fff}
 #gmapCard .rc-recent{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #gmapCard .rc-recent:empty{display:none}
 .rc-chip{
@@ -298,6 +309,9 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
 #stage.navmap .badge{display:none}
 #stage.navmap .dock{display:none}
 #stage.navmap .zhead .hint{display:none}
+/* 接管时腾出右侧给方向键：缩放/回中先收起，避免叠在一起 */
+#stage.navmap.take #gmapCtl{display:none}
+#stage.navmap.take #gmapSearch,#stage.navmap.take #gmapMode{pointer-events:none;opacity:.45}
 
 @media (max-width:1180px){
   #gmapCard{width:286px}
@@ -310,9 +324,10 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
   #gmapSearch input{font-size:16px}   /* iOS 聚焦时不自动放大页面 */
   #gmapMode{left:10px;right:auto;top:58px;height:34px}
   #gmapMode button{height:34px;padding:0 12px;font-size:12px}
-  #gmapBanner{top:102px;width:calc(100% - 20px);justify-content:center;text-align:center}
+  #gmapBanner{top:102px;left:10px;right:56px;width:auto;justify-content:center;text-align:center}
   #gmapCtl{right:10px;top:58px;bottom:auto}
   #gmapCtl button{width:36px;height:36px;border-radius:8px}
+  #stage.navmap.take .pad{right:10px;bottom:154px;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:5px}
   #gmapCard{left:10px;right:10px;bottom:10px;width:auto;padding:12px}
   #gmapCard .rc-btns button{height:44px;font-size:13.5px}
   #gmapCard .rc-sub{white-space:normal;font-size:12.5px}
@@ -711,6 +726,7 @@ footer kbd{
 
       <!-- 右侧控件 -->
       <div id="gmapCtl">
+        <button id="navTake" title="手动接管：立即停车，松手即停">接管</button>
         <button id="gmapZoomIn" title="放大" aria-label="放大">＋</button>
         <button id="gmapZoomOut" title="缩小" aria-label="缩小">－</button>
         <button id="gmapLoc" title="回到车并跟随" aria-label="回到车">◎</button>
@@ -727,6 +743,7 @@ footer kbd{
         <div class="rc-bar"><i id="rcProg"></i></div>
         <div class="rc-btns">
           <button id="rcGo" class="pri" disabled>开始导航</button>
+          <button id="rcTake" title="手动接管：立即停车，用方向键低速纠正">接管</button>
           <button id="gmapClear">清除</button>
         </div>
         <div class="rc-recent" id="rcRecent"></div>
@@ -909,7 +926,7 @@ footer kbd{
   <span id="footTip">拖绿点设目标</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-10d · fw v12.47</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-10e · fw v12.47</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -948,6 +965,8 @@ const S = {
   route:null, routeMode:'line',
   /* v12.47 网页：地图跟随、规划中、目的地名字、最近去处 */
   followMap:true, planning:false, placeName:'', recent:[],
+  /* v12.47 网页：导航中手动接管（停车 + 低速方向纠正） */
+  override:false, overrideTimer:null, overrideIdle:true,
   lastRx:0, lag:0, sentAt:0,
   safe:'L0', lostAt:0,
   t:0
@@ -1438,9 +1457,26 @@ function paintCard(){
     gpsEl.className = 'rc-gps ' + accClass(a);
     gpsEl.title = a ? ('约 ' + a.m.toFixed(1) + ' m（按卫星数估算；' + a.sat + ' 星）') : '还没有 GNSS 定位';
   }
-  const has = !!(r || S.gmapTarget);
+  const has = !!(r || S.gmapTarget || S.override);
   card.classList.toggle('has', has);
   card.classList.toggle('run', !!(r && S.running));
+  card.classList.toggle('take', !!S.override);
+  const nt = $('navTake');
+  if(nt){ nt.classList.toggle('on', !!S.override); nt.textContent = S.override ? '退出' : '接管'; }
+  if(S.override){
+    $('rcKind').textContent = '手动接管';
+    $('rcTitle').textContent = '方向纠正';
+    $('gmapRouteTxt').textContent = '原目的地：' + (S.gmapTarget ? (S.placeName || '未命名') : '未选') + ' · 松手即停；改完点「回到导航」重规';
+    $('rcGo').textContent = '回到导航';
+    $('rcGo').disabled = false;
+    $('rcTake').hidden = true;
+    $('gmapClear').textContent = '退出';
+    $('rcProg').style.width = '0%';
+    recRender();
+    return;
+  }
+  $('rcTake').hidden = !has;
+  $('gmapClear').textContent = '清除';
 
   if(!has){
     $('rcKind').textContent = '导航';
@@ -1518,7 +1554,7 @@ function recAdd(name, lng, lat){
 function recRender(){
   const el = $('rcRecent'); if(!el) return;
   el.innerHTML = '';
-  if(S.gmapTarget || S.route) return;
+  if(S.override || S.gmapTarget || S.route) return;
   S.recent.forEach(x => {
     const b = document.createElement('button');
     b.className = 'rc-chip'; b.type = 'button';
@@ -2027,6 +2063,7 @@ function mapTick(force){
 
 /* 导航中持续性的坏消息只提示一次，别每帧刷屏 */
 function navHealth(){
+  if(S.override) return;          /* 接管横幅优先，别被 GPS 提示顶掉 */
   let key = '';
   if(S.planning) key = 'plan';
   else if(S.running && !S.gps.fix) key = 'nofix';
@@ -2115,6 +2152,7 @@ $('gmapMode').onclick = e=>{
 /* 卡片上的「开始导航 / 暂停」：复用底栏那颗安全键，避免两套状态 */
 $('rcGo').onclick = ()=>{
   if($('rcGo').disabled) return;
+  if(S.override){ endOverride(true); return; }
   const starting = !S.running;
   $('btnRunTop').click();
   if(starting){
@@ -2125,7 +2163,15 @@ $('rcGo').onclick = ()=>{
   paintCard();
 };
 
+function toggleOverride(){
+  if(S.override) endOverride(false);
+  else beginOverride();
+}
+$('rcTake').onclick = ()=>{ if(!S.override) beginOverride(); };
+$('navTake').onclick = toggleOverride;
+
 $('gmapClear').onclick = ()=>{
+  if(S.override){ endOverride(false); clearRoute(); log('路线已清空'); return; }
   if(S.running && S.mode === 'nav' && cli && S.link){
     cli.publish(TOPIC_CMD, 'navstop');
     cli.publish(TOPIC_CMD, 'stop');
@@ -2350,6 +2396,7 @@ function connect(){
 
   cli.on('close', ()=>{
     S.link = false; S.live = false;
+    if(S.override){ endOverride(false); banner('连接断开：接管已退出，车端会在 3 秒内自停', 'bad', 0); }
     refreshConn();
   });
   cli.on('error', ()=>{
@@ -2538,6 +2585,7 @@ function routeTick(){
 
 function publish(){
   if(!cli || !S.link) return;
+  if(S.override) return;          /* 接管期间只由 overrideTick 发 vel/stop */
   if(S.mode === 'follow'){
     /* 本地闭环：只发心跳，不发速度指令。暂停时不发 → 车 3 秒后自动停 */
     if(!S.running) return;
@@ -2624,7 +2672,7 @@ addEventListener('keydown', e=>{
   if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
     e.preventDefault(); keysDown[k]=true;
     /* 默认暂停：按键不再静默无效，明确提示为什么不动 */
-    if(!S.running && Date.now()-lastPausedHint > 1500){
+    if(!S.running && !S.override && Date.now()-lastPausedHint > 1500){
       lastPausedHint = Date.now();
       toast('已暂停：点「开始」按钮才发指令');
     }
@@ -2639,7 +2687,17 @@ addEventListener('keydown', e=>{
 addEventListener('keyup', e=>{ keysDown[e.key.toLowerCase()]=false; });
 addEventListener('blur', ()=>{ for(const k in keysDown) keysDown[k]=false; });
 
+/* 接管时的"失联保命"：页面被切走/锁屏/关闭，直接退出接管并补一条 stop；
+   就算这条没发出去，车端 3 秒无指令看门狗也会停。 */
+function overridePanicStop(){
+  if(!S.override) return;
+  endOverride(false);
+}
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) overridePanicStop(); });
+addEventListener('pagehide', overridePanicStop);
+
 function setMode(m){
+  if(S.override) endOverride(false);
   S.mode = m;
   /* 安全：切模式一律回到"暂停"。以前这里会自动 S.running=true，
      上一模式的运行状态跟着带过来，拨一下开关车就走，很危险。
@@ -2669,12 +2727,19 @@ $('modeSeg').onclick = e=>{
 function syncRunBtn(){
   const b = $('btnRunTop');
   if(!b) return;
+  if(S.override){
+    b.textContent = '接管中';
+    b.classList.remove('go');
+    b.title = '手动接管中：松手即停；点卡片「回到导航」退出';
+    return;
+  }
   b.textContent = S.running ? '暂停' : '开始';
   b.classList.toggle('go', !S.running);
   b.title = S.running ? '暂停跟随/导航' : '开始运行';
 }
 
 function estop(){
+  if(S.override) endOverride(false);
   S.running = false;
   S.estop = true;
   S.navSent = false;
@@ -2726,9 +2791,74 @@ const isCoarse = matchMedia('(pointer:coarse)').matches || ('ontouchstart' in wi
 if(isCoarse) document.body.classList.add('touch');
 
 function syncPad(){
-  const on = isCoarse && (S.mode === 'remote');
+  const on = S.override || (isCoarse && (S.mode === 'remote'));
   $('pad').classList.toggle('on', on);
+  const sb = document.querySelector('#pad button[data-k="s"]');
+  if(sb) sb.textContent = S.override ? '退出' : '停';
   if(!on){ touch.f = touch.b = touch.l = touch.r = false; }
+}
+
+/* ---------- 导航中手动接管：先停车，再用方向键低速纠正 ---------- */
+const OV_SP = 0.12, OV_TURN = 0.08;
+function beginOverride(){
+  if(S.mode !== 'nav' || S.override) return;
+  if(!cli || !S.link){ toast('车没连上，接管指令发不出去'); return; }
+  S.override = true;
+  S.overrideIdle = true;
+  S.running = false;
+  S.navSent = false; S.navSoft = false; S.navD = null; S.navDAt = 0;
+  if(S.planning){ gPlanSeq++; S.planning = false; }   /* 作废还在回来的道路规划 */
+  if(gPreview) gPreview.hide();
+  $('stage').classList.add('take');
+  syncRunBtn();
+  /* 顺序要紧：先停，再撤航点，最后切遥控；车端按收到的顺序执行 */
+  cli.publish(TOPIC_CMD, 'stop');
+  cli.publish(TOPIC_CMD, 'navstop');
+  cli.publish(TOPIC_CMD, 'mode=remote');
+  S.followMap = false; paintLocBtn();
+  banner('手动接管：已停车 · 方向键低速 · 松手即停', 'warn', 0);
+  const tb = $('toasts'); if(tb) tb.innerHTML = '';   /* 别让"已恢复运行"之类的旧提示留在这里 */
+  log('进入手动接管：自动导航暂停，限速 ' + OV_SP.toFixed(2) + ' m/s');
+  syncPad(); paintCard(); mapTick(true);
+  if(!S.overrideTimer) S.overrideTimer = setInterval(overrideTick, 120);
+}
+function overrideTick(){
+  if(!S.override || !cli || !S.link) return;
+  const k = keys();
+  if(!k.f && !k.b && !k.l && !k.r){
+    /* 松手用 vel=0 停车，不要用 stop：stop 会锁急停，下一次按方向键就发不动了 */
+    if(!S.overrideIdle){ cli.publish(TOPIC_CMD, 'vel=0.00,0.00'); S.overrideIdle = true; }
+    return;
+  }
+  S.overrideIdle = false;
+  let vl = 0, vr = 0;
+  if(k.f){ vl += OV_SP;        vr += OV_SP; }
+  if(k.b){ vl -= OV_SP * 0.8;  vr -= OV_SP * 0.8; }
+  if(k.l){ vl -= OV_TURN;      vr += OV_TURN; }
+  if(k.r){ vl += OV_TURN;      vr -= OV_TURN; }
+  const cap = OV_SP + OV_TURN;
+  vl = Math.max(-cap, Math.min(cap, vl));
+  vr = Math.max(-cap, Math.min(cap, vr));
+  cli.publish(TOPIC_CMD, 'vel=' + vl.toFixed(2) + ',' + vr.toFixed(2));
+}
+function endOverride(resume){
+  if(!S.override) return;
+  S.override = false;
+  if(S.overrideTimer){ clearInterval(S.overrideTimer); S.overrideTimer = null; }
+  S.overrideIdle = true;
+  $('stage').classList.remove('take');
+  touch.f = touch.b = touch.l = touch.r = false;
+  if(cli && S.link) cli.publish(TOPIC_CMD, 'stop');
+  bannerOff();
+  syncPad(); paintCard();
+  log(resume ? '退出接管：从当前位置重新规划' : '退出接管：保持停车');
+  if(resume && S.mode === 'nav' && S.gmapTarget){
+    S.running = false; syncRunBtn();
+    buildRoute(S.gmapTarget);          /* 从当前 GPS 重新算，避免回到旧航点 */
+    S.followMap = true; paintLocBtn();
+    if(!S.planning) banner('已从当前位置重新规划，点「开始导航」继续', 'ok', 5000);
+  }
+  paintCard();
 }
 
 document.querySelectorAll('#pad button').forEach(b=>{
@@ -2737,7 +2867,13 @@ document.querySelectorAll('#pad button').forEach(b=>{
   const press = e=>{
     e.preventDefault();
     b.classList.add('hit');
-    if(k === 's'){ estop(); return; }
+    if(k === 's'){
+      if(S.override) endOverride(false);
+      else estop();
+      return;
+    }
+    /* 接管中：方向键直接低速纠正，不需要先点「开始」 */
+    if(S.override){ touch[k] = true; return; }
     /* 默认暂停：方向键不再"顺带启动"，必须先点「开始」 */
     if(!S.running){ toast('已暂停：先点「开始」再驾驶'); return; }
     touch[k] = true;
@@ -2757,6 +2893,7 @@ document.querySelectorAll('#pad button').forEach(b=>{
 $('btnStop').onclick = estop;
 
 $('btnRunTop').onclick = ()=>{
+  if(S.override){ toast('手动接管中：先点「退出」或卡片「回到导航」'); return; }
   S.running = !S.running;
   S.estop = false;
   if(!S.running) S.navSent = false;      /* 暂停后重新开始要能再下发一次目标 */
