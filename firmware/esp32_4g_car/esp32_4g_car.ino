@@ -268,7 +268,9 @@ v12.50 2026-12-10  测试遥测构建（FC_TEST_BROKER=1，不改正式固件/�
                    ② JSON 覆盖超声波/MPU/磁力计/编码器/UWB/GNSS/导航/避障，
                       GNSS 增加 GPS/GLO/BDS 分星座星数与定位来源/模式；
                    ③ AT+MPUB 发送前把 JSON 双引号转义成 \"，避免 AT 字符串截断；
-                   ④ 正式 state 串格式不变，正式功能不受测试构建影响。
+                   ④ 非 CGNSSINFO 来源定位时清掉旧的分星座星数，避免网页显示上一轮旧值；
+                      +CGNSINF 的 2D/3D 模式继续保留；
+                   ⑤ 正式 state 串格式不变，正式功能不受测试构建影响。
     ======================================================================== */
 #ifndef FC_TEST_BROKER
 #define FC_TEST_BROKER 0        /* 0=正式固件；编译测试固件时用 -DFC_TEST_BROKER=1 */
@@ -1826,6 +1828,12 @@ static double nmeaDeg(const String& v, const String& hemi) {
 static void gnssSetFix(double la, double lo, int sat, float hdop, float cog, float spd, uint8_t src) {
   if (la > 90.0 || la < -90.0 || lo > 180.0 || lo < -180.0) return;
   if (la == 0.0 && lo == 0.0) return;
+  /* 只有 +CGNSSINFO 带分星座星数/2D/3D 模式；别的来源定位时必须清掉旧值，
+     否则网页会把上一轮 CGNSSINFO 的 GPS/GLO/BDS 星数当成当前值。 */
+  if (src != 4) {
+    g_gpsMode = 0;
+    g_gpsGpsN = g_gpsGloN = g_gpsBdsN = 0;
+  }
   g_gpsLat = la; g_gpsLon = lo;
   g_gpsSat = (uint8_t)constrain(sat, 0, 99);
   g_gpsHdop = hdop;
@@ -1892,6 +1900,9 @@ static bool gnssFeedLine(const String& line) {
       if (t[1].toInt() >= 1) {
         gnssSetFix(t[3].toFloat(), t[4].toFloat(), t[15].toInt(),
                    t[10].toFloat(), t[7].toFloat(), t[6].toFloat() / 3.6f, 2);
+        /* +CGNSINF 的第 8 列也是 2D/3D 模式；放在 gnssSetFix 后面，
+           避免被“非 CGNSSINFO 来源清零”的逻辑抹掉。 */
+        g_gpsMode = (uint8_t)constrain(t[8].toInt(), 0, 3);
       } else {
         gnssNoFix();
       }
