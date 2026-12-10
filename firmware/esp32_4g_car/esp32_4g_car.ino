@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.56 合并遥测：放开限速 + 跟随提速 + 迟滞跟随）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.57 合并遥测：速度链路审计 + 跟随不再按角度降速）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -296,9 +296,14 @@ v12.56 2026-12-11  放开限速 + 跟随更快更顺：
                    ④ 网页 p4/p17 上限同步到 0.45，p4 默认 0.32、p16 默认 0.08；
                    ⑤ 跟随距离环改迟滞：进 0.08m 停住且不原地纠向，离到 0.28m 才重新起步，
                       行进中继续用差速修方向，不再“停下—纠向—再走”。
+v12.57 2026-12-11  速度链路审计（用户：跟随还是慢，要确认没有乘系数）：
+                   ① 删掉“角度 >8° 就把线速度乘 0.45~1.0”的降速项，转向只靠差速；
+                   ② 跟随后退上限从 0.6×P_vMax 改成 P_vMax，前后同一个实际速度上限；
+                   ③ 每秒串口打印 [SPD] e / v / 目标 / 实测 / 占空比 / 设定 / 限速，便于核对；
+                   ④ 保持 v12.56 的 0.45 标定上限、0.32 跟车目标、迟滞起步。
     ======================================================================== */
 
-#define FW_VER "v12.56 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.57 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
@@ -2053,7 +2058,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1256,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1257,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
@@ -2936,7 +2941,7 @@ static void followStep(float dt) {
 
   {
     float ee = e - (e > 0 ? 1.0f : -1.0f) * stopBand;
-    v = constrain(P_kpD * ee, -P_vMax * 0.6f, P_vMax);
+    v = constrain(P_kpD * ee, -P_vMax, P_vMax);   /* 前进/后退同一个上限，不再乘 0.6 */
   }
 
   /* ---- 转向环：比例 + 阻尼 ----
@@ -2965,9 +2970,9 @@ static void followStep(float dt) {
   w = constrain(w, g_wOut - dwMax, g_wOut + dwMax);
   g_wOut = w;
 
-  /* ---- 偏得多就少给油：斜着冲出去会把距离也冲过头 ---- */
-  float av = fabsf(g_aEst);
-  if (av > 8.0f) v *= (1.0f - 0.55f * fminf(1.0f, (av - 8.0f) / 37.0f));
+  /* v12.57：不再按角度给线速度打折。
+     旧代码在偏 8° 以上时把 v 最多乘到 0.45，跟车会明显变慢；
+     现在线速度保持，方向只靠左右轮差速修，边走边纠。 */
 
   /* 要动就别给"比死区还小"的速度，否则轮子转不起来只会嗡嗡响 */
   if (g_moving && fabsf(v) < P_vMin) v = (v >= 0 ? P_vMin : -P_vMin);
@@ -2980,6 +2985,15 @@ static void followStep(float dt) {
   float l, r;
   mixLR(v / MAX_SPEED_MPS, (w * WHEELBASE_M * 0.5f) / MAX_SPEED_MPS, l, r);
   setTarget(l, r);
+
+  /* v12.57 串口速度审计：每秒一行，直接看“算出来的 / 目标 / 编码器实测 / 占空比”。 */
+  static uint32_t lastSpdLog = 0;
+  if (millis() - lastSpdLog >= 1000) {
+    lastSpdLog = millis();
+    DBG.printf("[SPD] e=%.2f v=%.3f | 目标 %.3f/%.3f | 实测 %.3f/%.3f | 占空比 %.0f/%.0f%% | 设定 %.2f 限速 %.2f\n",
+               e, v, g_vTgt[0], g_vTgt[1], g_vNow[0], g_vNow[1],
+               g_duty[0] * 100.0f, g_duty[1] * 100.0f, P_vMax, P_vCap);
+  }
 }
 
 /* ==================== PART 5c  导航（航点闭环：磁航向 + 编码器里程）====================

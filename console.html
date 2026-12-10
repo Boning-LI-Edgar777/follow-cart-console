@@ -956,7 +956,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-11o · fw v12.56</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-11p · fw v12.57</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -1081,9 +1081,8 @@ function control(){
         const vMin = 0.07;
         if(Math.abs(v) < vMin) v = Math.sign(v) * vMin;
       }
-      v = Math.max(-P.vMax*0.6, Math.min(P.vMax, v));
+      v = Math.max(-P.vMax, Math.min(P.vMax, v));
       w = P.kpTh*eA*D2R;
-      if(Math.abs(eA) > 45) v = 0;
       if(S.sens.d < 0.5) v = Math.min(v,0);
     }
   } else if(S.mode==='nav'){
@@ -1091,7 +1090,7 @@ function control(){
     v = r.v; w = r.w;
   } else if(S.mode==='remote'){
     const k = keys();
-    if(k.f) v = P.vMax; if(k.b) v = -P.vMax*0.7;
+    if(k.f) v = P.vMax; if(k.b) v = -P.vMax;
     if(k.l) w = P.wMax; if(k.r) w = -P.wMax;
     if(k.f&&k.l) w = P.wMax*0.5;
     if(k.f&&k.r) w = -P.wMax*0.5;
@@ -3057,7 +3056,7 @@ function overrideTick(){
   S.overrideIdle = false;
   let vl = 0, vr = 0;
   if(k.f){ vl += OV_SP;        vr += OV_SP; }
-  if(k.b){ vl -= OV_SP * 0.8;  vr -= OV_SP * 0.8; }
+  if(k.b){ vl -= OV_SP;        vr -= OV_SP; }
   if(k.l){ vl -= OV_TURN;      vr += OV_TURN; }
   if(k.r){ vl += OV_TURN;      vr -= OV_TURN; }
   const cap = OV_SP + OV_TURN;
@@ -3323,4 +3322,5 @@ if('serviceWorker' in navigator){
 </script>
 </body>
 </html>
+
 

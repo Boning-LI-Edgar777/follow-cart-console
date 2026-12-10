@@ -355,7 +355,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   <details class="help">
     <summary>接入说明 / 主题与固件</summary>
     <div>
-      车端合并固件：<code>ESP32固件_v12.56_合并遥测.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      车端合并固件：<code>ESP32固件_v12.57_合并遥测.bin</code>，烧录地址 <code>0x10000</code>。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
       默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
       合并固件正常使用小车，同时把全量 JSON 发到 <code>fcf65430816b/test/state</code>，控制台和测试页可以同时开。<br>
@@ -364,7 +364,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11n · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-11o · 只读遥测</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -509,7 +509,7 @@ function ingest(raw){
       return false;
     }
     if(!S.last || !S.last.__compact){
-      log('收到正式固件紧凑状态：v12.56 起含 MPU/目标速度/超声波', 'warn');
+      log('收到正式固件紧凑状态：v12.57 起含 MPU/目标速度/超声波', 'warn');
     }
   }
   if(j.__compact && S.jsonAt && nowMs() - S.jsonAt < 1500) return true;   /* 测试构建同时发两种，优先用全量 JSON */
@@ -519,7 +519,7 @@ function ingest(raw){
   pushHistory(S.hist.sonar, j.s[0]);
   pushHistory(S.hist.gyro, j.mpu.gz);
   if(first) log('收到第一帧遥测 · ' + (j.fw || '未知固件'), 'ok');
-  if(!j.__compact && j.fw && j.fw.indexOf('12.56') < 0 && j.fw.indexOf('测试') < 0) log('固件版本较旧：' + j.fw, 'warn');
+  if(!j.__compact && j.fw && j.fw.indexOf('12.57') < 0 && j.fw.indexOf('测试') < 0) log('固件版本较旧：' + j.fw, 'warn');
   render();
   return true;
 }
@@ -727,10 +727,10 @@ function render(){
   if(note){
     note.hidden = !(j && j.__compact);
     if(j && j.__compact) note.textContent = j.mpu.__na
-      ? '当前只收到旧紧凑状态：UWB / 编码器 / GNSS 可用；烧 v12.56 合并固件后才有 MPU、目标速度和超声波。'
+      ? '当前只收到旧紧凑状态：UWB / 编码器 / GNSS 可用；烧 v12.57 合并固件后才有 MPU、目标速度和超声波。'
       : j.sonarNa
-        ? '当前收到旧版紧凑状态：MPU 可用；烧 v12.56 后超声波和目标速度也会直接进来。'
-        : '当前收到 v12.56 紧凑状态：MPU / 超声波 / 目标速度都可用；只有分星座星数需要全量 JSON。';
+        ? '当前收到旧版紧凑状态：MPU 可用；烧 v12.57 后超声波和目标速度也会直接进来。'
+        : '当前收到 v12.57 紧凑状态：MPU / 超声波 / 目标速度都可用；只有分星座星数需要全量 JSON。';
   }
   renderSonar(); renderMpu(); renderMag(); renderEnc(); renderUwb(); renderGnss(); renderChecks();
   if(j){ $('raw').textContent = JSON.stringify(j, null, 2); }
@@ -830,6 +830,7 @@ if(CFG.autoConnect && !/[?&]noauto=1/.test(location.search)) setTimeout(connect,
 </script>
 </body>
 </html>
+
 
 
 
