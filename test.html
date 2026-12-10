@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0E0D0B">
+<title>测试台 · Follow-Cart Sensor Lab</title>
+<style>
+:root{
+  --bg:#0E0D0B;--panel:#161412;--panel2:#1D1A16;--panel3:#24201B;
+  --text:#F2EEE6;--muted:#A29B90;--faint:#6F695F;
+  --line:rgba(242,238,230,.12);--line2:rgba(242,238,230,.07);
+  --accent:#FF6B2C;--accent2:#FFB27A;--ok:#55B787;--warn:#D9A441;--bad:#E4573D;--blue:#82AFFF;
+  --mono:ui-monospace,"JetBrains Mono","Cascadia Mono",Consolas,monospace;
+  --sans:"IBM Plex Sans","PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%;background:var(--bg);color:var(--text)}
+body{
+  font:14px/1.55 var(--sans);-webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(900px 500px at 8% -10%,rgba(255,107,44,.10),transparent 70%),
+                   radial-gradient(700px 500px at 100% 0,rgba(130,175,255,.05),transparent 65%);
+  padding:18px;
+}
+button{font:inherit;color:inherit}
+button:focus-visible,summary:focus-visible{outline:2px solid rgba(255,107,44,.7);outline-offset:2px}
+.shell{max-width:1480px;margin:0 auto}
+.top{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:6px 2px 20px}
+.brand{display:flex;gap:12px;align-items:flex-start}
+.logo{
+  width:38px;height:38px;border:1px solid rgba(255,107,44,.55);border-radius:11px;
+  display:grid;place-items:center;color:var(--accent);font:22px/1 var(--mono);
+  background:rgba(255,107,44,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)
+}
+.brand h1{font-size:20px;line-height:1.25;font-weight:600;letter-spacing:.02em}
+.brand h1 em{font-style:normal;font-size:10px;letter-spacing:.2em;color:var(--faint);margin-left:8px;text-transform:uppercase}
+.brand p{font-size:12px;color:var(--muted);margin-top:3px}
+.top-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+.broker-tag,.tiny-tag{
+  font:10px/1.4 var(--mono);letter-spacing:.04em;color:var(--muted);
+  border:1px solid var(--line);border-radius:7px;padding:7px 9px;background:rgba(255,255,255,.025)
+}
+.broker-tag b{color:var(--accent2);font-weight:500}
+.btn{
+  border:1px solid var(--line);background:rgba(255,255,255,.035);border-radius:8px;
+  padding:8px 12px;font-size:12px;cursor:pointer;transition:.15s;white-space:nowrap
+}
+.btn:hover{background:rgba(242,238,230,.08)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#1A0F08;font-weight:600}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.ghost{background:transparent;color:var(--muted)}
+.btn.ghost:hover{color:var(--text)}
+.statusbar{
+  display:grid;grid-template-columns:1.35fr repeat(5,minmax(0,1fr));gap:1px;
+  border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--line2);
+  margin-bottom:14px
+}
+.status-cell{background:rgba(22,20,18,.92);padding:11px 13px;min-width:0}
+.status-cell .k{font-size:10px;color:var(--faint);letter-spacing:.12em;text-transform:uppercase}
+.status-cell .v{display:block;font:13px/1.4 var(--mono);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.linkline{display:flex;align-items:center;gap:7px;margin-top:4px;min-width:0}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none;transition:.2s}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(85,183,135,.14)}
+.dot.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(217,164,65,.13)}
+.dot.bad{background:var(--bad);box-shadow:0 0 0 3px rgba(228,87,61,.13)}
+.linkline b{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.linkline small{font-size:10.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.card{
+  background:linear-gradient(180deg,rgba(255,255,255,.028),rgba(22,20,18,.94));
+  border:1px solid var(--line);border-radius:13px;min-width:0;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.035)
+}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 15px 10px}
+.eyebrow{font:9.5px/1.4 var(--mono);color:var(--faint);letter-spacing:.13em;text-transform:uppercase}
+.card h2{font-size:15px;font-weight:600;margin-top:2px;letter-spacing:.02em}
+.pill{
+  display:inline-flex;align-items:center;gap:5px;flex:none;border:1px solid var(--line);
+  border-radius:999px;padding:4px 8px;font-size:10.5px;color:var(--muted);background:rgba(255,255,255,.025)
+}
+.pill:before{content:"";width:5px;height:5px;border-radius:50%;background:var(--faint)}
+.pill.ok{color:#9BDFC0;border-color:rgba(85,183,135,.35);background:rgba(85,183,135,.08)}
+.pill.ok:before{background:var(--ok)}
+.pill.warn{color:#EAC77F;border-color:rgba(217,164,65,.35);background:rgba(217,164,65,.08)}
+.pill.warn:before{background:var(--warn)}
+.pill.bad{color:#F3A090;border-color:rgba(228,87,61,.38);background:rgba(228,87,61,.09)}
+.pill.bad:before{background:var(--bad)}
+.card-body{padding:0 15px 13px}
+.card-foot{display:flex;justify-content:space-between;gap:10px;padding:9px 15px;border-top:1px solid var(--line2);font:10.5px/1.4 var(--mono);color:var(--faint)}
+.card-foot span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* sonar */
+.sonar-row{display:grid;grid-template-columns:42px 1fr 56px;align-items:center;gap:10px;margin:10px 0}
+.sonar-row .name{font-size:11.5px;color:var(--muted)}
+.sonar-row .track{height:8px;border-radius:99px;background:rgba(242,238,230,.07);overflow:hidden}
+.sonar-row .track i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),#8ED9B2);border-radius:inherit;transition:width .18s}
+.sonar-row.warn-track .track i{background:linear-gradient(90deg,var(--warn),#F0C878)}
+.sonar-row.bad-track .track i{background:linear-gradient(90deg,var(--bad),#F18A76)}
+.sonar-row .val{font:12px/1 var(--mono);text-align:right;color:var(--text)}
+.sonar-row .val small{font-size:9px;color:var(--faint);margin-left:2px}
+
+/* big values */
+.big{display:flex;align-items:baseline;gap:7px;margin:4px 0 5px}
+.big b{font:29px/1.05 var(--mono);font-weight:500;letter-spacing:-.03em}
+.big span{font:11px/1 var(--mono);color:var(--faint)}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 14px;margin-top:9px}
+.kv div{min-width:0}
+.kv dt{font-size:10px;color:var(--faint)}
+.kv dd{font:11.5px/1.45 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv dd b{color:var(--text);font-weight:500}
+.chart{display:block;width:100%;height:42px;margin-top:8px;border-radius:6px;background:rgba(0,0,0,.15)}
+
+/* compass */
+.compass-wrap{display:flex;align-items:center;gap:14px;margin-top:3px}
+.compass{
+  width:92px;height:92px;border-radius:50%;flex:none;position:relative;
+  border:1px solid rgba(242,238,230,.18);background:
+    radial-gradient(circle at 50% 50%,rgba(255,107,44,.09),transparent 58%),
+    repeating-conic-gradient(from -2deg,rgba(242,238,230,.24) 0 1deg,transparent 1deg 30deg);
+  box-shadow:inset 0 0 0 6px rgba(0,0,0,.10)
+}
+.compass:after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;border-radius:50%;background:var(--text);transform:translate(-50%,-50%)}
+.needle{position:absolute;left:50%;top:50%;width:2px;height:32px;background:var(--accent);transform-origin:50% 0;transform:rotate(0deg);border-radius:2px;transition:transform .2s}
+.needle:after{content:"";position:absolute;left:-3px;top:-5px;border:4px solid transparent;border-bottom:7px solid var(--accent);border-top:0}
+.north{position:absolute;left:50%;top:7px;transform:translateX(-50%);font:9px/1 var(--mono);color:var(--faint)}
+.compass-copy{min-width:0}
+.compass-copy .big{margin-top:0}
+
+/* enc */
+.wheels{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+.wheel{border:1px solid var(--line2);border-radius:9px;padding:9px;background:rgba(255,255,255,.018);min-width:0}
+.wheel .lab{display:flex;justify-content:space-between;font-size:10px;color:var(--faint)}
+.wheel .spd{font:20px/1.2 var(--mono);color:var(--text);margin-top:2px}
+.wheel .spd small{font-size:9px;color:var(--faint);margin-left:2px}
+.wheel .bar{height:5px;background:rgba(242,238,230,.07);border-radius:99px;overflow:hidden;margin-top:6px}
+.wheel .bar i{display:block;height:100%;width:0;background:var(--blue);border-radius:inherit;transition:width .15s}
+.wheel .sub{font:9.5px/1.3 var(--mono);color:var(--faint);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* gnss */
+.sats{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+.sat{border:1px solid var(--line2);border-radius:5px;padding:3px 6px;font:9.5px/1.2 var(--mono);color:var(--muted);background:rgba(255,255,255,.02)}
+.sat b{color:var(--text);font-weight:500}
+.gnss-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:9px}
+.gnss-grid div{min-width:0}
+.gnss-grid dt{font-size:9.5px;color:var(--faint)}
+.gnss-grid dd{font:10.5px/1.4 var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* lower */
+.lower{display:grid;grid-template-columns:1.15fr .85fr;gap:12px;margin-top:12px}
+.panel{background:rgba(22,20,18,.9);border:1px solid var(--line);border-radius:13px;min-width:0}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line2)}
+.panel-head h3{font-size:12px;font-weight:500;letter-spacing:.03em}
+.panel-head .tools{display:flex;gap:6px;flex-wrap:wrap}
+.checks{padding:2px 0}
+.checks .panel-head{border-bottom:0;padding-bottom:5px}
+.check-list{list-style:none;padding:0 14px 12px}
+.check-list li{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line2);font-size:11.5px;color:var(--muted)}
+.check-list li:first-child{border-top:0}
+.check-list li:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--faint);margin-top:6px;flex:none}
+.check-list li.ok:before{background:var(--ok)}
+.check-list li.warn:before{background:var(--warn)}
+.check-list li.bad:before{background:var(--bad)}
+.check-list li b{color:var(--text);font-weight:500}
+.check-list li span{min-width:0}
+.checks-count{font:10px/1.4 var(--mono);color:var(--faint)}
+pre#raw{
+  margin:0;padding:12px 14px;min-height:112px;max-height:200px;overflow:auto;
+  font:10.5px/1.55 var(--mono);color:#CFC8BC;background:rgba(0,0,0,.13);
+  white-space:pre-wrap;word-break:break-word;border-radius:0 0 13px 13px
+}
+#log{list-style:none;padding:5px 14px 12px;max-height:200px;overflow:auto}
+#log li{display:grid;grid-template-columns:50px 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--line2);font-size:11px;color:var(--muted)}
+#log li:first-child{border-top:0}
+#log time{font:9.5px/1.5 var(--mono);color:var(--faint)}
+#log em{font-style:normal;color:var(--text)}
+#log li.warn em{color:#EAC77F}
+#log li.bad em{color:#F3A090}
+.foot{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:16px 2px 2px;color:var(--faint);font:10px/1.5 var(--mono)}
+.foot a{color:var(--muted);text-decoration:none;border-bottom:1px solid var(--line)}
+.foot a:hover{color:var(--text)}
+details.help{margin-top:12px;border:1px solid var(--line2);border-radius:10px;background:rgba(255,255,255,.015)}
+details.help summary{cursor:pointer;padding:9px 12px;font-size:11px;color:var(--muted)}
+details.help div{padding:0 12px 12px;color:var(--faint);font-size:11px;line-height:1.8}
+details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media (max-width:1080px){
+  .statusbar{grid-template-columns:1.3fr repeat(3,minmax(0,1fr))}
+  .status-cell:nth-child(5),.status-cell:nth-child(6){display:none}
+  .grid{grid-template-columns:1fr}
+  .lower{grid-template-columns:1fr}
+}
+@media (max-width:700px){
+  body{padding:11px}
+  .top{flex-direction:column;gap:12px;padding-bottom:14px}
+  .top-actions{justify-content:flex-start}
+  .brand h1{font-size:17px}
+  .brand h1 em{display:block;margin:3px 0 0}
+  .statusbar{grid-template-columns:1fr 1fr}
+  .status-cell{padding:9px 11px}
+  .status-cell:first-child{grid-column:1/-1}
+  .status-cell:nth-child(4){display:none}
+  .card-head{padding:12px 12px 8px}
+  .card-body{padding:0 12px 11px}
+  .card-foot{padding:8px 12px}
+  .kv{grid-template-columns:1fr 1fr}
+  .compass{width:82px;height:82px}
+  .compass .needle{height:28px}
+  .big b{font-size:25px}
+  .foot{font-size:9.5px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">◈</div>
+      <div>
+        <h1>跟随小车 <em>SENSOR LAB</em></h1>
+        <p>远程模块测试台 · 只读遥测 · 不参与正式控制</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="broker-tag">TEST BROKER · <b>broker.emqx.io</b></span>
+      <button class="btn primary" id="btnConnect" type="button">连接测试 broker</button>
+    </div>
+  </header>
+
+  <section class="statusbar" aria-label="链路与车端状态">
+    <div class="status-cell">
+      <span class="k">测试链路</span>
+      <div class="linkline"><span class="dot" id="linkDot"></span><b id="linkText">未连接</b><small id="linkSub">等待连接</small></div>
+    </div>
+    <div class="status-cell"><span class="k">车端</span><span class="v" id="carState">—</span></div>
+    <div class="status-cell"><span class="k">数据年龄</span><span class="v" id="age">—</span></div>
+    <div class="status-cell"><span class="k">固件</span><span class="v" id="fw">—</span></div>
+    <div class="status-cell"><span class="k">模式</span><span class="v" id="mode">—</span></div>
+    <div class="status-cell"><span class="k">运行</span><span class="v" id="uptime">—</span></div>
+  </section>
+
+  <main class="grid">
+    <section class="card" aria-labelledby="hSonar">
+      <div class="card-head"><div><span class="eyebrow">01 / RANGE</span><h2 id="hSonar">超声波</h2></div><span class="pill" id="sonarPill">等待</span></div>
+      <div class="card-body">
+        <div class="sonar-row" data-sonar="0"><span class="name">前</span><span class="track"><i></i></span><span class="val">—<small>m</small></span></div>
+        <div class="sonar-row" data-sonar="1"><span class="name">左</span><span class="track"><i></i></span><span class="val">—<small>m</small></span></div>
+        <div class="sonar-row" data-sonar="2"><span class="name">右</span><span class="track"><i></i></span><span class="val">—<small>m</small></span></div>
+      </div>
+      <div class="card-foot"><span>三路 HC-SR04 · 触发周期约 70 ms</span><span id="sonarAge">—</span></div>
+    </section>
+
+    <section class="card" aria-labelledby="hMpu">
+      <div class="card-head"><div><span class="eyebrow">02 / IMU</span><h2 id="hMpu">MPU6050</h2></div><span class="pill" id="mpuPill">等待</span></div>
+      <div class="card-body">
+        <div class="big"><b id="gyro">—</b><span>°/s · 陀螺 Z</span></div>
+        <canvas class="chart" id="mpuChart" height="42" aria-label="陀螺 Z 趋势"></canvas>
+        <dl class="kv">
+          <div><dt>零偏</dt><dd><b id="gyroBias">—</b> °/s</dd></div>
+          <div><dt>采样</dt><dd><b>50</b> Hz</dd></div>
+        </dl>
+      </div>
+      <div class="card-foot"><span>量程 ±500 °/s · 低通 44 Hz</span><span id="mpuAge">—</span></div>
+    </section>
+
+    <section class="card" aria-labelledby="hMag">
+      <div class="card-head"><div><span class="eyebrow">03 / HEADING</span><h2 id="hMag">磁力计</h2></div><span class="pill" id="magPill">等待</span></div>
+      <div class="card-body">
+        <div class="compass-wrap">
+          <div class="compass" aria-hidden="true"><span class="north">N</span><span class="needle" id="magNeedle"></span></div>
+          <div class="compass-copy">
+            <div class="big"><b id="magHd">—</b><span>° 航向</span></div>
+            <dl class="kv">
+              <div><dt>|B|</dt><dd><b id="magB">—</b> µT</dd></div>
+              <div><dt>方向符号</dt><dd><b id="magSgn">—</b></dd></div>
+            </dl>
+          </div>
+        </div>
+        <dl class="kv">
+          <div><dt>原始角</dt><dd><b id="magRaw">—</b> °</dd></div>
+          <div><dt>零偏</dt><dd><b id="magZero">—</b> °</dd></div>
+        </dl>
+      </div>
+      <div class="card-foot"><span>GY-271 · QMC5883P / L 自动识别</span><span id="magAge">—</span></div>
+    </section>
+
+    <section class="card" aria-labelledby="hEnc">
+      <div class="card-head"><div><span class="eyebrow">04 / DRIVE</span><h2 id="hEnc">编码器 / 速度环</h2></div><span class="pill" id="encPill">等待</span></div>
+      <div class="card-body">
+        <div class="wheels">
+          <div class="wheel"><div class="lab"><span>左轮</span><span id="encDutyL">—</span></div><div class="spd"><span id="encL">—</span><small>m/s</small></div><div class="bar"><i id="encBarL"></i></div><div class="sub">目标 <span id="encTgtL">—</span> m/s</div></div>
+          <div class="wheel"><div class="lab"><span>右轮</span><span id="encDutyR">—</span></div><div class="spd"><span id="encR">—</span><small>m/s</small></div><div class="bar"><i id="encBarR"></i></div><div class="sub">目标 <span id="encTgtR">—</span> m/s</div></div>
+        </div>
+        <dl class="kv">
+          <div><dt>总里程</dt><dd><b id="odo">—</b> m</dd></div>
+          <div><dt>左右差</dt><dd><b id="encDiff">—</b> m/s</dd></div>
+        </dl>
+      </div>
+      <div class="card-foot"><span>5764 tick/圈 · 20 ms 闭环</span><span id="encAge">—</span></div>
+    </section>
+
+    <section class="card" aria-labelledby="hUwb">
+      <div class="card-head"><div><span class="eyebrow">05 / POSITION</span><h2 id="hUwb">UWB 标签</h2></div><span class="pill" id="uwbPill">等待</span></div>
+      <div class="card-body">
+        <div class="big"><b id="uwbD">—</b><span>m · 距离</span></div>
+        <dl class="kv">
+          <div><dt>角度</dt><dd><b id="uwbA">—</b> °</dd></div>
+          <div><dt>好帧 / 坏帧</dt><dd><b id="uwbFrames">—</b></dd></div>
+          <div><dt>融合距离</dt><dd><b id="uwbFd">—</b> m</dd></div>
+          <div><dt>融合角度</dt><dd><b id="uwbFa">—</b> °</dd></div>
+        </dl>
+        <div class="sonar-row" style="grid-template-columns:48px 1fr 46px;margin-top:10px"><span class="name">质量</span><span class="track"><i id="uwbQualityBar"></i></span><span class="val" id="uwbQuality">—</span></div>
+      </div>
+      <div class="card-foot"><span>帧计数 <span id="uwbCount">—</span></span><span id="uwbAge">—</span></div>
+    </section>
+
+    <section class="card" aria-labelledby="hGnss">
+      <div class="card-head"><div><span class="eyebrow">06 / LINK + GNSS</span><h2 id="hGnss">4G / 多模定位</h2></div><span class="pill" id="gnssPill">等待</span></div>
+      <div class="card-body">
+        <div class="big"><b id="gnssSat">—</b><span>颗 · <span id="gnssFix">无定位</span></span></div>
+        <div class="sats"><span class="sat">GPS <b id="satGps">—</b></span><span class="sat">GLO <b id="satGlo">—</b></span><span class="sat">BDS <b id="satBds">—</b></span><span class="sat" id="gpsSrc">—</span></div>
+        <dl class="gnss-grid">
+          <div><dt>经纬度</dt><dd><b id="gnssPos">—</b></dd></div>
+          <div><dt>HDOP</dt><dd><b id="gnssHdop">—</b></dd></div>
+          <div><dt>航迹角 / 地速</dt><dd><b id="gnssCog">—</b></dd></div>
+          <div><dt>定位年龄</dt><dd><b id="gnssAge">—</b></dd></div>
+        </dl>
+      </div>
+      <div class="card-foot"><span id="csState">4G 链路 —</span><span id="gnssMode">—</span></div>
+    </section>
+  </main>
+
+  <section class="panel checks" aria-labelledby="hChecks">
+    <div class="panel-head"><h3 id="hChecks">自动检查</h3><span class="checks-count" id="checksCount">—</span></div>
+    <ul class="check-list" id="checks"><li>等待第一帧遥测…</li></ul>
+  </section>
+
+  <div class="lower">
+    <section class="panel" aria-labelledby="hRaw">
+      <div class="panel-head"><h3 id="hRaw">原始遥测</h3><div class="tools"><button class="btn ghost" id="btnCopy" type="button">复制</button><button class="btn ghost" id="btnExport" type="button">导出 JSON</button></div></div>
+      <pre id="raw">—</pre>
+    </section>
+    <section class="panel" aria-labelledby="hLog">
+      <div class="panel-head"><h3 id="hLog">事件</h3><button class="btn ghost" id="btnClear" type="button">清空</button></div>
+      <ol id="log"></ol>
+    </section>
+  </div>
+
+  <details class="help">
+    <summary>接入说明 / 主题与固件</summary>
+    <div>
+      车端测试固件：<code>ESP32固件_v12.50_测试遥测.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
+      测试主题：<code id="topicText">fcf65430816b/test/state</code> · 指令主题：<code>fcf65430816b/test/cmd</code>。<br>
+      这是公共测试 broker（<code>broker.emqx.io</code>），任何知道主题的人都能订阅；不要在这里传密码、Wi-Fi、个人信息。正式控制仍走原控制台和原 broker。
+    </div>
+  </details>
+
+  <footer class="foot">
+    <span>TEST LAB · build 2026-12-10b · 只读遥测</span>
+    <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
+  </footer>
+</div>
+
+<script src="./vendor/mqtt.min.js"></script>
+<script>
+(function(){
+'use strict';
+
+const CFG = {
+  broker: 'wss://broker.emqx.io:8084/mqtt',
+  topic: 'fcf65430816b/test',
+  autoConnect: true
+};
+const STATE_TOPIC = CFG.topic + '/state';
+const CMD_TOPIC = CFG.topic + '/cmd';
+const $ = id => document.getElementById(id);
+const nowMs = () => Date.now();
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const num = (v, d=2) => (typeof v === 'number' && isFinite(v)) ? v.toFixed(d) : '—';
+const ageText = ms => {
+  if (!isFinite(ms) || ms < 0) return '—';
+  if (ms < 1000) return Math.round(ms) + ' ms';
+  return (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' s';
+};
+const csNames = ['启动','AT','SIM','4G附着','清理','MQTT配置','连服务器','MQTT登录','订阅','等订阅','在线','重连'];
+const modeNames = { follow:'跟随', nav:'导航', remote:'遥控', stop:'停止' };
+const srcNames = ['—','NMEA','CGNSINF','CGPSINFO','CGNSSINFO'];
+const S = {
+  link:'idle', linkSub:'等待连接', err:'', cli:null, connected:false,
+  last:null, at:0, rx:0, bad:0, logs:[], checks:[],
+  hist:{sonar:[],gyro:[]}
+};
+
+function log(text, level='info'){
+  S.logs.unshift({t:new Date(), text, level});
+  if(S.logs.length > 40) S.logs.length = 40;
+  renderLog();
+}
+function renderLog(){
+  const el = $('log');
+  el.textContent = '';
+  for(const it of S.logs){
+    const li = document.createElement('li');
+    if(it.level !== 'info') li.className = it.level;
+    const time = document.createElement('time');
+    time.textContent = it.t.toLocaleTimeString('zh-CN', {hour12:false});
+    const em = document.createElement('em');
+    em.textContent = it.text;
+    li.append(time, em);
+    el.appendChild(li);
+  }
+}
+function setPill(id, text, cls){
+  const el = $(id); if(!el) return;
+  el.textContent = text;
+  el.className = 'pill' + (cls ? ' ' + cls : '');
+}
+function setDot(id, cls){
+  const el = $(id); if(!el) return;
+  el.className = 'dot' + (cls ? ' ' + cls : '');
+}
+function setText(id, value){
+  const el = $(id); if(el) el.textContent = value;
+}
+function link(state, sub, detail){
+  S.link = state; S.linkSub = sub;
+  const dot = $('linkDot'), text = $('linkText'), subEl = $('linkSub');
+  dot.className = 'dot' + (state === 'online' ? ' on' : state === 'connecting' ? ' warn' : state === 'error' ? ' bad' : '');
+  text.textContent = state === 'online' ? '已连接' : state === 'connecting' ? '连接中…' : state === 'error' ? '连接失败' : '未连接';
+  subEl.textContent = detail || sub || '等待连接';
+  $('btnConnect').textContent = state === 'online' ? '断开连接' : state === 'connecting' ? '连接中…' : '连接测试 broker';
+  $('btnConnect').disabled = state === 'connecting';
+}
+function isOnline(){ return S.connected && S.last && (nowMs() - S.at) < 3000; }
+function stale(){ return !S.last || (nowMs() - S.at) > 8000; }
+function carText(){
+  if(!S.last) return '—';
+  if(isOnline()) return '在线';
+  if(nowMs() - S.at < 8000) return '数据变旧';
+  return '离线';
+}
+
+function parsePacket(raw){
+  let j;
+  try{ j = JSON.parse(raw); }catch(e){ throw new Error('JSON 解析失败'); }
+  if(!j || typeof j !== 'object') throw new Error('报文不是对象');
+  if(!Array.isArray(j.s) || j.s.length < 3) throw new Error('缺少三路超声波');
+  if(!j.mpu || !j.mag || !j.enc || !j.uwb || !j.gnss) throw new Error('缺少模块字段');
+  return j;
+}
+function pushHistory(arr, v, max=90){
+  if(typeof v !== 'number' || !isFinite(v)) return;
+  arr.push(v); if(arr.length > max) arr.shift();
+}
+function ingest(raw){
+  let j;
+  try{ j = parsePacket(raw); }
+  catch(e){
+    S.bad++;
+    log('收到无效报文：' + e.message, 'bad');
+    return false;
+  }
+  const first = !S.last;
+  S.last = j; S.at = nowMs(); S.rx++;
+  pushHistory(S.hist.sonar, j.s[0]);
+  pushHistory(S.hist.gyro, j.mpu.gz);
+  if(first) log('收到第一帧遥测 · ' + (j.fw || '未知固件'), 'ok');
+  if(j.fw && j.fw.indexOf('12.50') < 0) log('固件不是测试版：' + j.fw, 'warn');
+  render();
+  return true;
+}
+function sonarClass(ok, d){
+  if(!ok) return 'bad-track';
+  if(d < 0.30) return 'bad-track';
+  if(d < 0.60) return 'warn-track';
+  return '';
+}
+function renderSonar(){
+  const j = S.last;
+  document.querySelectorAll('.sonar-row[data-sonar]').forEach((row, i) => {
+    const ok = !!(j && j.ok && j.ok[i]);
+    const d = j && typeof j.s[i] === 'number' ? j.s[i] : null;
+    const bar = row.querySelector('i');
+    const val = row.querySelector('.val');
+    row.className = 'sonar-row ' + (j ? sonarClass(ok, d) : '');
+    bar.style.width = (j && ok && d !== null) ? clamp(d / 3, 0, 1) * 100 + '%' : '0%';
+    val.textContent = (j && ok) ? d.toFixed(2) : '—';
+    const small = document.createElement('small'); small.textContent = 'm'; val.appendChild(small);
+  });
+  if(!j){ setPill('sonarPill','等待',''); return; }
+  const ok = j.ok && j.ok.some(Boolean);
+  const near = j.ok && j.ok.some((v,i)=>v && j.s[i] < 0.30);
+  setPill('sonarPill', ok ? (near ? '近距' : '有效') : '无回波', ok ? (near ? 'warn' : 'ok') : 'bad');
+  setText('sonarAge', '更新 ' + ageText(j.sa));
+}
+function renderMpu(){
+  const j = S.last, m = j && j.mpu;
+  if(!m){ setPill('mpuPill','等待',''); return; }
+  const gz = m.gz * 57.2958, bias = m.bias * 57.2958;
+  setText('gyro', num(gz, 2));
+  setText('gyroBias', num(bias, 2));
+  setPill('mpuPill', m.ok ? '在线' : '离线', m.ok ? 'ok' : 'bad');
+  setText('mpuAge', m.ok ? '50 Hz' : '检查 I2C');
+  drawChart('mpuChart', S.hist.gyro.map(v=>v * 57.2958), -120, 120, '#FFB27A');
+}
+function renderMag(){
+  const j = S.last, m = j && j.mag;
+  if(!m){ setPill('magPill','等待',''); return; }
+  setText('magHd', num(m.hd, 1));
+  setText('magRaw', num(m.raw, 1));
+  setText('magB', num(m.b, 1));
+  setText('magSgn', m.sgn === 1 ? '+1' : m.sgn === -1 ? '-1' : '待自检');
+  setText('magZero', num(m.zero, 1));
+  setPill('magPill', m.ok ? '在线' : '离线', m.ok ? 'ok' : 'bad');
+  const needle = $('magNeedle');
+  needle.style.transform = 'rotate(' + (typeof m.hd === 'number' ? m.hd : 0) + 'deg)';
+  setText('magAge', m.ok ? '校准已加载' : '检查 GY-271');
+}
+function renderEnc(){
+  const j = S.last, e = j && j.enc;
+  if(!e){ setPill('encPill','等待',''); return; }
+  setText('encL', num(e.l, 3)); setText('encR', num(e.r, 3));
+  setText('encTgtL', num(e.tl, 3)); setText('encTgtR', num(e.tr, 3));
+  setText('encDutyL', num(e.d[0] * 100, 0) + '%'); setText('encDutyR', num(e.d[1] * 100, 0) + '%');
+  setText('odo', num(e.s, 2));
+  const diff = Math.abs(e.l - e.r);
+  setText('encDiff', num(diff, 3));
+  $('encBarL').style.width = clamp(Math.abs(e.l) / 0.4, 0, 1) * 100 + '%';
+  $('encBarR').style.width = clamp(Math.abs(e.r) / 0.4, 0, 1) * 100 + '%';
+  const moving = Math.abs(e.tl) > 0.03 || Math.abs(e.tr) > 0.03;
+  setPill('encPill', moving ? (diff > 0.06 ? '轮速偏差' : '闭环中') : '待机', moving ? (diff > 0.06 ? 'warn' : 'ok') : '');
+  setText('encAge', moving ? '20 ms 闭环' : '无速度目标');
+}
+function renderUwb(){
+  const j = S.last, u = j && j.uwb;
+  if(!u){ setPill('uwbPill','等待',''); return; }
+  setText('uwbD', num(u.d, 2)); setText('uwbA', num(u.a, 1));
+  setText('uwbFrames', u.g + ' / ' + u.b);
+  setText('uwbFd', num(u.fd, 2)); setText('uwbFa', num(u.fa, 1));
+  setText('uwbCount', u.f);
+  const total = (u.g || 0) + (u.b || 0);
+  const q = total ? clamp(u.g / total * 100, 0, 100) : 0;
+  $('uwbQualityBar').style.width = q + '%';
+  setText('uwbQuality', total ? Math.round(q) + '%' : '—');
+  const ok = u.ok && (typeof u.age !== 'number' || u.age < 2000);
+  setPill('uwbPill', ok ? (q < 75 ? '信号差' : '在线') : '丢帧', ok ? (q < 75 ? 'warn' : 'ok') : 'bad');
+  setText('uwbAge', ok ? '更新 ' + ageText(u.age) : '无标签');
+}
+function renderGnss(){
+  const j = S.last, g = j && j.gnss;
+  if(!g){ setPill('gnssPill','等待',''); return; }
+  const cs = j.cs;
+  const hasConst = g.src === 4 || (g.gps + g.glo + g.bds) > 0;
+  setText('gnssSat', g.sat || 0);
+  setText('gnssFix', g.fix ? '已定位' : '无定位');
+  setText('satGps', hasConst ? (g.gps || 0) : '—');
+  setText('satGlo', hasConst ? (g.glo || 0) : '—');
+  setText('satBds', hasConst ? (g.bds || 0) : '—');
+  setText('gpsSrc', srcNames[g.src] || '—');
+  setText('gnssPos', g.fix ? (g.la.toFixed(6) + ', ' + g.lo.toFixed(6)) : '—');
+  setText('gnssHdop', g.fix ? num(g.hdop, 1) : '—');
+  setText('gnssCog', g.fix ? (num(g.cog, 0) + '° / ' + num(g.spd, 2) + ' m/s') : '—');
+  setText('gnssAge', g.fix ? ageText(g.age) : '—');
+  setText('csState', '4G ' + (csNames[cs] || ('状态 ' + (cs === undefined ? '—' : cs))));
+  setText('gnssMode', g.mode ? (g.mode === 3 ? '3D fix' : g.mode === 2 ? '2D fix' : '模式 ' + g.mode) : '模式未知');
+  setPill('gnssPill', g.fix ? '已定位' : '无定位', g.fix ? (g.sat >= 6 && g.hdop <= 5 ? 'ok' : 'warn') : 'bad');
+}
+function renderChecks(){
+  const j = S.last, out = [];
+  if(!j){ out.push(['warn','没有遥测','烧录测试固件后，确认车端能连上测试 broker。']); }
+  else {
+    if(nowMs() - S.at > 3000) out.push(['bad','遥测中断','最后一帧已超过 3 秒；检查 4G、测试 broker 和主题。']);
+    if(j.ok && j.ok.some(v=>!v)) out.push(['warn','超声波有通道无效','检查对应 ECHO 接线、供电和前方遮挡。']);
+    if(j.ok && j.ok[0] && j.s[0] < 0.30) out.push(['warn','前方距离偏近','当前前方 ' + j.s[0].toFixed(2) + ' m，注意避障阈值。']);
+    if(!j.mpu.ok) out.push(['bad','MPU6050 离线','检查 I2C 接线、AD0 地址和 BYPASS 配置。']);
+    else if(Math.abs(j.mpu.bias * 57.2958) > 5) out.push(['warn','陀螺零偏偏大','零偏 ' + (j.mpu.bias * 57.2958).toFixed(1) + ' °/s，静止时重新校准。']);
+    if(!j.mag.ok) out.push(['bad','磁力计离线','检查 GY-271 供电和 I2C；不要贴电机/大电流线。']);
+    else if(j.mag.b < 5 || j.mag.b > 200) out.push(['warn','磁场强度异常','|B| = ' + j.mag.b.toFixed(1) + ' µT，检查磁干扰或校准。']);
+    if(Math.abs(j.enc.l - j.enc.r) > 0.06 && (Math.abs(j.enc.tl) > 0.03 || Math.abs(j.enc.tr) > 0.03)) out.push(['warn','左右轮速差偏大','先看轮胎打滑、编码器方向和速度环积分。']);
+    if(!j.uwb.ok || j.uwb.age > 2000) out.push(['warn','UWB 丢帧','标签距离/角度超过 2 秒没更新；检查标签和基站。']);
+    else if((j.uwb.g + j.uwb.b) > 20 && j.uwb.b / (j.uwb.g + j.uwb.b) > 0.25) out.push(['warn','UWB 野值偏多','坏帧占比 ' + Math.round(j.uwb.b / (j.uwb.g + j.uwb.b) * 100) + '%，检查遮挡/多径。']);
+    if(!j.gnss.fix) out.push(['warn','GNSS 未定位','到开阔处等待；确认天线和 SIM 已就绪。']);
+    else if(j.gnss.sat < 6 || j.gnss.hdop > 5) out.push(['warn','定位质量一般','卫星 ' + j.gnss.sat + ' 颗，HDOP ' + j.gnss.hdop.toFixed(1) + '。']);
+    if((typeof j.cs !== 'number') || j.cs < 10) out.push(['warn','4G 链路未在线','当前状态：' + (typeof j.cs === 'number' ? (csNames[j.cs] || j.cs) : '未上报') + '；检查 SIM/天线/信号。']);
+  }
+  if(!out.length) out.push(['ok','全部模块在线','当前帧没有触发阈值；可以开始做动作测试。']);
+  S.checks = out.slice(0, 7);
+  const ul = $('checks'); ul.textContent = '';
+  for(const [level, title, text] of S.checks){
+    const li = document.createElement('li'); li.className = level;
+    const b = document.createElement('b'); b.textContent = title + '：';
+    const span = document.createElement('span'); span.textContent = text;
+    li.append(b, span); ul.appendChild(li);
+  }
+  $('checksCount').textContent = (S.checks.length === 1 && S.checks[0][0] === 'ok') ? '1 项通过' : S.checks.length + ' 项待看';
+}
+function drawChart(id, data, min, max, color){
+  const canvas = $(id); if(!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if(!w || !h) return;
+  if(canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)){
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle = 'rgba(242,238,230,.08)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0,h*.5); ctx.lineTo(w,h*.5); ctx.stroke();
+  if(data.length < 2) return;
+  ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+  data.forEach((v,i)=>{
+    const x = i / (data.length - 1) * w;
+    const y = h - clamp((v - min) / (max - min), 0, 1) * h;
+    i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+  });
+  ctx.stroke();
+}
+function render(){
+  const j = S.last;
+  setText('carState', carText());
+  setText('age', j ? ageText(nowMs() - S.at) : '—');
+  setText('fw', j ? (j.fw || '—') : '—');
+  setText('mode', j ? (modeNames[j.mode] || j.mode || '—') : '—');
+  setText('uptime', j && typeof j.up === 'number' ? Math.floor(j.up / 60) + ' min' : '—');
+  setText('pktCount', S.rx + ' 帧' + (S.bad ? ' · 坏帧 ' + S.bad : ''));
+  renderSonar(); renderMpu(); renderMag(); renderEnc(); renderUwb(); renderGnss(); renderChecks();
+  if(j){ $('raw').textContent = JSON.stringify(j, null, 2); }
+}
+let renderTimer = 0;
+function scheduleRender(){
+  if(renderTimer) return;
+  renderTimer = setTimeout(()=>{ renderTimer = 0; render(); }, 80);
+}
+
+function connect(){
+  if(typeof mqtt === 'undefined'){
+    link('error', 'MQTT 库未加载', 'vendor/mqtt.min.js 缺失');
+    log('MQTT 库未加载', 'bad');
+    return;
+  }
+  if(S.cli){ try{ S.cli.end(true); }catch(e){} S.cli = null; }
+  S.connected = false;
+  link('connecting','正在连接 broker.emqx.io');
+  log('连接测试 broker…');
+  const clientId = 'fc-lab-web-' + Math.random().toString(16).slice(2, 10);
+  const c = mqtt.connect(CFG.broker, {
+    clientId, clean: true, reconnectPeriod: 4000, connectTimeout: 10000, keepalive: 30
+  });
+  S.cli = c;
+  c.on('connect', () => {
+    if(S.cli !== c) return;
+    S.connected = true;
+    c.subscribe(STATE_TOPIC, {qos:0}, err => {
+      if(S.cli !== c) return;
+      if(err){ link('error','订阅失败', err.message); log('订阅失败：' + err.message, 'bad'); }
+      else { link('online','已订阅 ' + STATE_TOPIC); log('已连接并订阅测试主题', 'ok'); }
+    });
+  });
+  c.on('reconnect', () => { if(S.cli === c) link('connecting','正在重连…'); });
+  c.on('close', () => {
+    if(S.cli !== c) return;
+    S.connected = false;
+    link('error','连接断开','会自动重连；车端数据不会写入正式控制台');
+    log('测试 broker 断开，等待自动重连', 'warn');
+  });
+  c.on('error', err => {
+    if(S.cli !== c) return;
+    link('error','连接错误', err && err.message ? err.message : 'broker 不可达');
+    log('broker 错误：' + (err && err.message ? err.message : '未知'), 'bad');
+  });
+  c.on('message', (topic, payload) => {
+    if(S.cli !== c || topic !== STATE_TOPIC) return;
+    ingest(payload.toString());
+  });
+}
+function disconnect(){
+  if(S.cli){ try{ S.cli.end(true); }catch(e){} S.cli = null; }
+  S.connected = false;
+  link('idle','已手动断开');
+  log('已断开测试 broker');
+}
+function copyText(text){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(()=>log('已复制到剪贴板')).catch(()=>log('复制失败', 'warn'));
+  } else {
+    log('当前浏览器不支持剪贴板', 'warn');
+  }
+}
+
+$('btnConnect').addEventListener('click', () => { S.connected ? disconnect() : connect(); });
+$('btnClear').addEventListener('click', () => { S.logs = []; renderLog(); });
+$('btnCopy').addEventListener('click', () => copyText(S.last ? JSON.stringify(S.last, null, 2) : ''));
+$('btnExport').addEventListener('click', () => {
+  if(!S.last){ log('还没有可导出的遥测', 'warn'); return; }
+  const blob = new Blob([JSON.stringify({exportedAt:new Date().toISOString(), packet:S.last}, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'follow-cart-test-' + new Date().toISOString().replace(/[:.]/g,'-') + '.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  log('已导出当前帧 JSON');
+});
+window.addEventListener('resize', () => { scheduleRender(); });
+window.addEventListener('beforeunload', () => { if(S.cli){ try{ S.cli.end(true); }catch(e){} } });
+
+// 测试/演示入口：只在控制台调用，页面不显示假数据按钮
+window.__lab = { ingest, render, state:S, connect, disconnect, CFG, STATE_TOPIC, CMD_TOPIC };
+
+log('测试台就绪；连接后只显示测试主题数据');
+render();
+setInterval(() => { if(S.last) scheduleRender(); }, 500);
+if(CFG.autoConnect && !/[?&]noauto=1/.test(location.search)) setTimeout(connect, 600);
+})();
+</script>
+</body>
+</html>
