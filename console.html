@@ -159,7 +159,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
 }
 #gmapErr{font-size:11px;color:var(--danger);min-height:14px;line-height:1.5}
 #gmapTip{
-  position:absolute;left:12px;top:12px;z-index:3;pointer-events:none;
+  pointer-events:none;
   background:rgba(15,14,12,.82);border:1px solid var(--line);border-radius:6px;
   padding:5px 9px;font-size:11px;color:var(--muted);font-family:var(--mono);
 }
@@ -175,6 +175,24 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
   clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%);
 }
 .tgtPin{width:16px;height:16px;border-radius:50%;border:2px solid #FF6B2C;background:rgba(255,107,44,.25)}
+/* 地图左上角状态栈 & 右上角路线方式 */
+#gleft{position:absolute;left:12px;top:12px;z-index:3;display:flex;flex-direction:column;gap:6px;
+       align-items:flex-start;pointer-events:none;max-width:calc(100% - 220px)}
+#gleft > *{pointer-events:auto}
+#gmapRoute{
+  display:none;background:rgba(15,14,12,.86);border:1px solid var(--line);border-radius:6px;
+  padding:5px 8px;font-size:11px;color:var(--text);font-family:var(--mono);
+  align-items:center;gap:8px;
+}
+#gmapRoute.on{display:flex}
+#gmapRoute .clr{background:none;border:0;color:var(--faint);cursor:pointer;font-size:11px;padding:0}
+#gmapRoute .clr:hover{color:var(--danger)}
+#gmapMode{position:absolute;right:12px;top:12px;z-index:3;display:flex;gap:0;
+          background:rgba(15,14,12,.86);border:1px solid var(--line);border-radius:7px;overflow:hidden}
+#gmapMode button{background:none;border:0;color:var(--muted);font-size:11px;padding:5px 9px;cursor:pointer}
+#gmapMode button.on{background:rgba(255,107,44,.16);color:var(--accent)}
+/* 导航模式下把"车离线/本地模型"挪到角上，别压在提示条上 */
+#stage.navmap .badge{top:auto;bottom:12px;left:12px}
 
 /* B 列：控制回路 */
 #loop{background:var(--bg)}
@@ -530,7 +548,15 @@ footer kbd{
     <!-- v12.46 真实地图（高德）：仅在导航模式显示 -->
     <div id="gmapWrap">
       <div id="gmap"></div>
-      <div id="gmapTip">点地图选目标 · 黄箭头是车头（磁航向）</div>
+      <div id="gleft">
+        <div id="gmapTip">点地图选目的地</div>
+        <div id="gmapRoute"><span id="gmapRouteTxt"></span><button class="clr" id="gmapClear">清空</button></div>
+      </div>
+      <div id="gmapMode">
+        <button data-rm="line" class="on">直线</button>
+        <button data-rm="walk">步行路线</button>
+        <button data-rm="drive">驾车路线</button>
+      </div>
       <button id="gmapLoc" title="把地图拉回车所在位置">回到车</button>
       <div id="gmapCfg">
         <div class="card">
@@ -709,7 +735,7 @@ footer kbd{
   <span id="footTip">拖绿点设目标</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-10a · fw v12.46</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-10b · fw v12.46</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -743,6 +769,7 @@ const S = {
   hd:null, magOk:0, nx:0, ny:0, navD:null, navSent:false, navGoal:null, navSentAt:0,
   /* v12.46 4G 多模定位 + 高德地图 */
   gps:{lat:0, lon:0, fix:0, sat:0, cog:0}, gmapTarget:null,
+  route:null, routeMode:'line',
   lastRx:0, lag:0, sentAt:0,
   safe:'L0', lostAt:0,
   t:0
@@ -1109,8 +1136,8 @@ function draw(){
    平时藏起来，切到导航才加载一次，切走只是隐藏，不重复请求。            */
 const AMAP_KEY_DEFAULT = '';          /* 想写死就填这里；留空则页面里粘贴一次，存本机 */
 const AMAP_CDN = 'https://webapi.amap.com/maps?v=2.0&plugin=AMap.Scale,AMap.ToolBar';
-let AMAP = null, gMap = null, gCarMk = null, gTgtMk = null, gLine = null;
-let gMapLoading = false, gMapCentered = false, gMapTickAt = 0, gTipTxt = '';
+let AMAP = null, gMap = null, gCarMk = null, gTgtMk = null, gLine = null, gRouteLine = null;
+let gMapLoading = false, gMapCentered = false, gMapTickAt = 0, gTipTxt = '', gLastSave = 0;
 
 function amapGet(k){ try{ return localStorage.getItem(k) || ''; }catch(_){ return ''; } }
 function amapPut(k, v){ try{ localStorage.setItem(k, v); }catch(_){} }
@@ -1187,6 +1214,13 @@ function initMap(){
   });
   gMap.add([gCarMk, gTgtMk, gLine]);
 
+  /* 路线折线（沿道路规划时用，蓝色带方向箭头） */
+  gRouteLine = new AMAP.Polyline({
+    strokeColor: '#4C8DFF', strokeWeight: 4, strokeOpacity: .8,
+    lineJoin: 'round', showDir: true, visible: false
+  });
+  gMap.add(gRouteLine);
+
   /* 点地图 = 选目标（只在导航模式、且已经有定位时） */
   gMap.on('click', ev=>{
     if(S.mode !== 'nav') return;
@@ -1202,31 +1236,175 @@ function initMap(){
     gMap.setZoomAndCenter(18, [p[0], p[1]]);
   };
 
-  /* 先把地图摆到车（或汕头市区兜底），免得白屏 */
+  /* 先把地图摆到车（没定位就摆到上次定位的地方），免得白屏 */
   const g = S.gps;
   if(g.fix){ const p = wgs2gcj(g.lat, g.lon); gMap.setCenter([p[0], p[1]]); gMapCentered = true; }
-  else      { gMap.setZoomAndCenter(12, [116.397, 39.909]); }
+  else {
+    const lf = (amapGet('fcLastFix') || '').split(',');
+    const la = parseFloat(lf[0]), lo = parseFloat(lf[1]);
+    if(lf.length === 2 && la && lo){ const p = wgs2gcj(la, lo); gMap.setZoomAndCenter(18, [p[0], p[1]]); }
+    else { gMap.setZoomAndCenter(12, [116.397, 39.909]); }
+  }
 
   setTimeout(()=>{ if(gMap) gMap.resize(); }, 120);
   mapTick(true);
 }
 
-/* 选中的目标：先存（GCJ），再算"前/左"发给车 */
+/* 选中的目的地：存下来，按当前路线方式规划，再一段一段告诉车 */
 function placeTarget(t){
   S.gmapTarget = t;
-  S.navSent = false;          /* 改目标后允许再下发一次 */
+  S.navSent = false;
   S.navD = null;
-  mapTick(true);
-  const d = targetToCar(t);
-  toast(d ? ('目标 ' + d.dist.toFixed(1) + ' m，点「开始」') : '目标已选，点「开始」');
+  buildRoute(t);
 }
 
-/* GCJ 目标 → 车体系「前/左」，米。航向优先磁力计，其次 GPS 航迹角 */
+/* ---------- 路线：直线 / 步行 / 驾车，都拆成"一段一段" ---------- */
+const LEG_M = 10;            /* 每段目标间隔（米）：太短会被 GPS 噪声带偏，太长会切弯 */
+function metersBetween(a, b){
+  const dN = (b.lat - a.lat) * 111320.0;
+  const dE = (b.lng - a.lng) * 111320.0 * Math.cos((a.lat + b.lat) / 2 * D2R);
+  return Math.hypot(dN, dE);
+}
+function carGcj(){
+  const g = S.gps;
+  if(!g.fix) return null;
+  const p = wgs2gcj(g.lat, g.lon);
+  return { lng: p[0], lat: p[1] };
+}
+function subdivide(a, b, step){
+  const total = metersBetween(a, b);
+  const n = Math.max(1, Math.ceil(total / step));
+  const out = [];
+  for(let i = 1; i <= n; i++) out.push({ lng: a.lng + (b.lng - a.lng) * i / n,
+                                          lat: a.lat + (b.lat - a.lat) * i / n });
+  return out;
+}
+function legsFromPath(pts, step){
+  const legs = [];
+  let acc = 0, last = pts[0];
+  for(let i = 1; i < pts.length; i++){
+    acc += metersBetween(last, pts[i]); last = pts[i];
+    if(acc >= step){ legs.push(pts[i]); acc = 0; }
+  }
+  const end = pts[pts.length - 1];
+  if(!legs.length || metersBetween(legs[legs.length - 1], end) > 2) legs.push(end);
+  return legs;
+}
+function pathLen(pts){
+  let d = 0;
+  for(let i = 1; i < pts.length; i++) d += metersBetween(pts[i - 1], pts[i]);
+  return d;
+}
+
+function buildRoute(dest){
+  const o = carGcj();
+  S.route = null;
+  if(gRouteLine) gRouteLine.hide();
+  if(!o){ toast('还没定位，没法规划路线'); return; }
+  const straight = metersBetween(o, dest);
+  if(straight > 300){ toast('目的地 ' + straight.toFixed(0) + ' m，太远了（先 300 m 以内）'); return; }
+
+  if(S.routeMode === 'line' || !gMap){
+    setRoute(S.routeMode === 'line' ? '直线' : '直线（地图未就绪）',
+             [o, dest], subdivide(o, dest, 12));
+    return;
+  }
+  routeInfo('规划中…');
+  let settled = false;
+  const fallback = why => {
+    if(settled) return;
+    settled = true;
+    toast('路线规划没成功（' + why + '），先按直线走');
+    setRoute('直线（兜底）', [o, dest], subdivide(o, dest, 12));
+  };
+  const timer = setTimeout(()=>fallback('超时'), 8000);
+  planByRoad(S.routeMode, o, dest, (err, pts) => {
+    if(settled) return;
+    settled = true;
+    clearTimeout(timer);
+    if(err || !pts || pts.length < 2){ fallback(err || '无结果'); return; }
+    const legs = legsFromPath(pts, LEG_M);
+    setRoute(S.routeMode === 'walk' ? '步行路线' : '驾车路线', pts, legs);
+  });
+}
+
+function setRoute(kind, pts, legs){
+  S.route = { kind, pts, legs, idx: 0, dist: pathLen(pts), drawn: false };
+  S.navSent = false;
+  S.navD = null;
+  if(gTgtMk) gTgtMk.show();
+  if(gTgtMk && S.gmapTarget) gTgtMk.setPosition([S.gmapTarget.lng, S.gmapTarget.lat]);
+  drawRoute();
+  updateRouteUI();
+  mapTick(true);
+  toast(kind + '：全程 ' + S.route.dist.toFixed(0) + ' m，' + legs.length + ' 段，点「开始」');
+}
+
+function drawRoute(){
+  if(!gRouteLine || !S.route) return;
+  gRouteLine.setPath(S.route.pts.map(p => [p.lng, p.lat]));
+  gRouteLine.show();
+  S.route.drawn = true;
+}
+
+function routeInfo(txt){
+  const el = $('gmapRoute'), t = $('gmapRouteTxt');
+  if(!el || !t) return;
+  t.textContent = txt;
+  el.classList.add('on');
+}
+
+function updateRouteUI(){
+  if(!S.route){ const el = $('gmapRoute'); if(el) el.classList.remove('on'); return; }
+  const r = S.route;
+  const eta = r.dist / 0.16;                       /* 默认巡航 0.16 m/s */
+  const mins = eta > 60 ? (eta / 60).toFixed(1) + ' 分钟' : Math.ceil(eta) + ' 秒';
+  routeInfo(r.kind + ' · 全程 ' + r.dist.toFixed(0) + ' m · ' + r.legs.length + ' 段 · 约 ' + mins);
+}
+
+function clearRoute(){
+  S.route = null; S.gmapTarget = null; S.navSent = false; S.navD = null;
+  if(gRouteLine) gRouteLine.hide();
+  if(gTgtMk) gTgtMk.hide();
+  if(gLine) gLine.hide();
+  const el = $('gmapRoute'); if(el) el.classList.remove('on');
+  mapTick(true);
+}
+
+/* 高德路径规划：只拿折线，不让它自己画线（画法我们控制） */
+function planByRoad(kind, o, dest, cb){
+  if(!AMAP){ cb('地图没加载'); return; }
+  if(typeof AMAP.plugin !== 'function'){ cb('这个 Key 不支持插件'); return; }
+  const plugs = kind === 'walk' ? ['AMap.Walking'] : ['AMap.Driving'];
+  AMAP.plugin(plugs, () => {
+    try{
+      const svc = kind === 'walk' ? new AMAP.Walking({}) : new AMAP.Driving({});
+      const from = new AMAP.LngLat(o.lng, o.lat), to = new AMAP.LngLat(dest.lng, dest.lat);
+      svc.search([from, to], (status, result) => {
+        if(status !== 'complete' || !result.routes || !result.routes.length){
+          cb(status === 'no_data' ? '这段没有可走的路' : '服务返回 ' + status);
+          return;
+        }
+        const pts = [];
+        const steps = result.routes[0].steps || [];
+        steps.forEach(st => (st.path || []).forEach(p => pts.push({ lng: p.getLng(), lat: p.getLat() })));
+        if(pts.length < 2){ cb('路线点太少'); return; }
+        pts.unshift(o);                                   /* 从车当前位置起 */
+        cb(null, pts);
+      });
+    }catch(e){ cb(e.message || '插件异常'); }
+  });
+}
+
+/* GCJ 目标 → 车体系「前/左」，米。航向优先磁力计，其次 GPS 航迹角。
+   注意：车上报的是 WGS-84，地图/目标都是 GCJ-02，先把车也转成 GCJ 再作差，
+   否则那 400~500 m 的坐标系偏移会被当成"目标在几百米外"。 */
 function targetToCar(t){
   const g = S.gps;
   if(!g.fix || !t) return null;
-  const dN = (t.lat - g.lat) * 111320.0;
-  const dE = (t.lng - g.lon) * 111320.0 * Math.cos(g.lat * D2R);
+  const c = wgs2gcj(g.lat, g.lon);
+  const dN = (t.lat - c[1]) * 111320.0;
+  const dE = (t.lng - c[0]) * 111320.0 * Math.cos(c[1] * D2R);
   const h  = (typeof S.hd === 'number' && S.magOk) ? S.hd : (g.cog || 0);
   const hr = h * D2R;
   return {
@@ -1253,9 +1431,38 @@ function mapTick(force){
     const h = (typeof S.hd === 'number' && S.magOk) ? S.hd : (g.cog || 0);
     gCarMk.setAngle(h);
     if(!gMapCentered){ gMap.setCenter(carPos); gMapCentered = true; }
+    /* 记住最近一次定位，下次打开先摆到这儿 */
+    if(Date.now() - gLastSave > 10000){
+      gLastSave = Date.now();
+      amapPut('fcLastFix', g.lat.toFixed(6) + ',' + g.lon.toFixed(6));
+    }
+    /* 车快要跑出视野就把它拉回来（没出视野时不动，免得抢你拖动） */
+    try{
+      const b = gMap.getBounds();
+      if(b && !b.contains(new AMAP.LngLat(carPos[0], carPos[1]))) gMap.setCenter(carPos);
+    }catch(_){}
   }
 
-  if(S.gmapTarget){
+  if(S.route && !S.route.drawn) drawRoute();
+
+  if(S.route){
+    const r = S.route;
+    if(S.gmapTarget){
+      gTgtMk.show();
+      gTgtMk.setPosition([S.gmapTarget.lng, S.gmapTarget.lat]);
+    }
+    if(carPos && r.legs.length){
+      const leg = r.legs[r.idx];
+      gLine.show();
+      gLine.setPath([carPos, [leg.lng, leg.lat]]);
+      const d = targetToCar(leg);
+      tip = '第 ' + (r.idx + 1) + '/' + r.legs.length + ' 段'
+          + (d ? ' · 到下一点 ' + d.dist.toFixed(1) + ' m' : '')
+          + ' · 全程 ' + r.dist.toFixed(0) + ' m';
+    } else {
+      tip = '路线已规划 · 等 GPS 定位';
+    }
+  } else if(S.gmapTarget){
     gTgtMk.show();
     gTgtMk.setPosition([S.gmapTarget.lng, S.gmapTarget.lat]);
     if(carPos){
@@ -1271,7 +1478,7 @@ function mapTick(force){
     }
   } else {
     gTgtMk.hide(); gLine.hide();
-    tip = g.fix ? '点地图选目标 · 黄箭头是车头（磁航向）'
+    tip = g.fix ? '点地图选目的地 · 黄箭头是车头（磁航向）'
                 : '等 GPS 定位（串口发 L 看状态）· 天线朝上放窗外';
   }
   if(tip !== gTipTxt){ $('gmapTip').textContent = tip; gTipTxt = tip; }
@@ -1306,6 +1513,23 @@ $('amapSecIn').value = amapGet('fcAmapSec');
   const q = new URLSearchParams(location.search).get('amapkey');
   if(q){ amapPut('fcAmapKey', q.trim()); $('amapKeyIn').value = q.trim(); }
 })();
+
+/* 路线方式：直线 / 步行 / 驾车（改了就按新方式重算当前目的地） */
+$('gmapMode').onclick = e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  S.routeMode = b.dataset.rm;
+  [...$('gmapMode').children].forEach(x=>x.classList.toggle('on', x===b));
+  if(S.gmapTarget) buildRoute(S.gmapTarget);
+};
+$('gmapClear').onclick = ()=>{
+  if(S.running && S.mode === 'nav' && cli && S.link){
+    cli.publish(TOPIC_CMD, 'navstop');
+    cli.publish(TOPIC_CMD, 'stop');
+  }
+  S.running = false; syncRunBtn();
+  clearRoute();
+  log('路线已清空');
+};
 
 /* ================= HUD ================= */
 function carOnline(){
@@ -1414,11 +1638,15 @@ function hud(){
   /* v12.46：导航模式下刷地图（车图标/目标/连线），限 8Hz */
   if(gMap) mapTick(false);
 
+  /* 多段路线：走完一段自动发下一段（有 route 时这段逻辑接管，下面的单点收手让位） */
+  routeTick();
+
   /* 到位自动收手：车端走到点会回 stop，按钮也回到「开始」，不让它一直亮着"运行"。
      宽限 1.2 s（画布）/ 2.5 s（地图：4G 往返慢，车要先把 60° 转完才起步），
      别把刚发出去还没生效的命令自己掐掉。 */
   const graceMs = S.gmapTarget ? 2500 : 1200;
-  if(S.mode === 'nav' && S.running && S.navSent && Date.now() - S.navSentAt > graceMs &&
+  if(!S.route && S.mode === 'nav' && S.running && S.navSent &&
+     Date.now() - S.navSentAt > graceMs &&
      ((typeof S.navD === 'number' && S.navD < 0.12) || S.carMode === 'stop')){
     S.running = false; S.navSent = false; syncRunBtn();
     log((typeof S.navD === 'number' && S.navD < 0.12)
@@ -1630,6 +1858,49 @@ function sendCfg(){
   }, 400);
 }
 
+/* ---------- 多段路线推进：到一段就换下一段 ---------- */
+function advanceRoute(){
+  const r = S.route; if(!r) return;
+  if(r.idx < r.legs.length - 1){
+    r.idx++;
+    S.navSent = false;          /* 下一拍 publish() 立刻发新的一段 */
+    S.navD = null;
+    S.navSentAt = Date.now();
+    log('路线 → 第 ' + (r.idx + 1) + '/' + r.legs.length + ' 段');
+    mapTick(true);
+  } else {
+    finishRoute('到位');
+  }
+}
+
+function finishRoute(reason){
+  const r = S.route;
+  S.running = false; S.navSent = false; syncRunBtn();
+  log('路线结束（' + reason + '）' + (r ? '，共 ' + r.legs.length + ' 段 / ' + r.dist.toFixed(0) + ' m' : ''));
+  clearRoute();                 /* 收尾：线和目标一起撤掉，下一次得重新点目的地 */
+  log('可以在地图上点下一个目的地');
+}
+
+function routeTick(){
+  const r = S.route;
+  if(!r || S.mode !== 'nav' || !S.running || !S.navSent) return;
+  if(!S.gps.fix || !S.gps.t || Date.now() - S.gps.t > 5000) return;   /* GPS 丢了就别瞎推进 */
+  const dt = Date.now() - S.navSentAt;
+  if(dt < 700) return;                       /* 刚发出去，等车先动 */
+  const arrived = typeof S.navD === 'number' && S.navD < 0.35;
+  const stopped = S.carMode === 'stop' && dt > 2600;
+  if(!arrived && !stopped) return;
+  if(arrived && r.idx < r.legs.length - 1){
+    advanceRoute();
+  } else if(arrived){
+    finishRoute('到位');
+  } else {
+    /* 车停了但没到位：多半是 navStart 被拒（磁力计没就绪/超距） */
+    S.running = false; S.navSent = false; syncRunBtn();
+    log('路线中断：第 ' + (r.idx + 1) + ' 段没跑起来，看串口 [NAV]');
+  }
+}
+
 function publish(){
   if(!cli || !S.link) return;
   if(S.mode === 'follow'){
@@ -1642,11 +1913,19 @@ function publish(){
     return;
   }
   if(S.mode === 'nav'){
-    /* v12.46 车端导航：只发一次「前 dx 米、左 dy 米」，之后车自己闭环。
-       目标来源：优先地图上选的点（真实经纬度），没有就用画布航点（模拟场地）。 */
+    /* v12.46 车端导航：每次只发一段「前 dx 米、左 dy 米」，车自己闭环走。
+       有 route 就按路线一段一段发（走完一段自动下一段）；
+       没有 route 就只有地图上那一个目标 / 画布航点。 */
     if(!S.running || S.navSent) return;
     let fwd, left, src;
-    if(S.gmapTarget && S.gps.fix){
+    if(S.route && S.route.legs.length){
+      if(!S.gps.fix) return;
+      const leg = S.route.legs[S.route.idx];
+      const d = targetToCar(leg);
+      if(!d) return;
+      fwd = d.fwd; left = d.left;
+      src = '路线第 ' + (S.route.idx + 1) + '/' + S.route.legs.length + ' 段';
+    } else if(S.gmapTarget && S.gps.fix){
       const d = targetToCar(S.gmapTarget);
       if(!d) return;
       fwd = d.fwd; left = d.left; src = '地图';
@@ -1724,12 +2003,13 @@ function setMode(m){
   S.estop = false;                     /* 显式切模式才解除急停锁存（与固件 g_estop 一致） */
   syncRunBtn();
   [...$('modeSeg').children].forEach(b=>b.classList.toggle('on', b.dataset.m===m));
-  if(m==='nav'){ S.wps=[]; S.wpIdx=0; S.navSent=false; S.navD=null; S.navGoal=null; S.gmapTarget=null; }
+  if(m==='nav'){ S.wps=[]; S.wpIdx=0; clearRoute(); }
+  if(m!=='nav') clearRoute();
   if(cli && S.link){ cli.publish(TOPIC_CMD,'stop'); }   /* 先停车 */
   if(m!=='nav') sendMode();     /* 导航等「开始」时再切，免得空模式挡住遥控 */
   $('stageTitle').textContent = m==='nav' ? '地图' : '场地';
-  $('footTip').textContent = m==='nav' ? '点地图选目标' : '拖绿点设目标';
-  $('stageHint').textContent = m==='nav' ? '点地图选目标'
+  $('footTip').textContent = m==='nav' ? '点地图选目的地' : '拖绿点设目标';
+  $('stageHint').textContent = m==='nav' ? '点地图选目的地'
       : m==='remote' ? (isCoarse ? '用右下方向键驾驶' : 'WASD 直接驾驶')
       : '拖动绿点设定目标';
   syncPad();
