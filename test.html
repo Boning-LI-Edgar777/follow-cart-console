@@ -58,6 +58,8 @@ button:focus-visible,summary:focus-visible{outline:2px solid rgba(255,107,44,.7)
 .status-cell{background:rgba(22,20,18,.92);padding:11px 13px;min-width:0}
 .status-cell .k{font-size:10px;color:var(--faint);letter-spacing:.12em;text-transform:uppercase}
 .status-cell .v{display:block;font:13px/1.4 var(--mono);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.data-note{margin:-4px 0 14px;padding:8px 11px;border:1px solid rgba(255,178,122,.28);border-radius:8px;
+  background:rgba(255,178,122,.06);color:var(--accent2);font-size:11px;line-height:1.65}
 .linkline{display:flex;align-items:center;gap:7px;margin-top:4px;min-width:0}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none;transition:.2s}
 .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(85,183,135,.14)}
@@ -224,8 +226,8 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
       </div>
     </div>
     <div class="top-actions">
-      <span class="broker-tag">TEST BROKER · <b>broker.emqx.io</b></span>
-      <button class="btn primary" id="btnConnect" type="button">连接测试 broker</button>
+      <span class="broker-tag">BROKER · <b id="brokerHost">broker-cn.emqx.io</b></span>
+      <button class="btn primary" id="btnConnect" type="button">连接 broker</button>
     </div>
   </header>
 
@@ -240,6 +242,8 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
     <div class="status-cell"><span class="k">模式</span><span class="v" id="mode">—</span></div>
     <div class="status-cell"><span class="k">运行</span><span class="v" id="uptime">—</span></div>
   </section>
+
+  <div class="data-note" id="dataNote" hidden></div>
 
   <main class="grid">
     <section class="card" aria-labelledby="hSonar">
@@ -351,15 +355,16 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   <details class="help">
     <summary>接入说明 / 主题与固件</summary>
     <div>
-      车端测试固件：<code>ESP32固件_v12.50_测试遥测.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      车端测试固件：<code>ESP32固件_v12.52_测试遥测.bin</code>，烧录地址 <code>0x10000</code>。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
-      测试主题：<code id="topicText">fcf65430816b/test/state</code> · 指令主题：<code>fcf65430816b/test/cmd</code>。<br>
-      这是公共测试 broker（<code>broker.emqx.io</code>），任何知道主题的人都能订阅；不要在这里传密码、Wi-Fi、个人信息。正式控制仍走原控制台和原 broker。
+      默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
+      测试固件也连这个 broker，只是主题换成 <code>fcf65430816b/test/state</code>，所以不用再切换公共节点。<br>
+      公共测试节点仍可用：在网址后加 <code>?broker=test</code>（仅用于旧测试固件，数据不保证）。
     </div>
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-10b · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-10c · 只读遥测</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -369,12 +374,13 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
 (function(){
 'use strict';
 
-const CFG = {
-  broker: 'wss://broker.emqx.io:8084/mqtt',
-  topic: 'fcf65430816b/test',
-  autoConnect: true
-};
+const params = new URLSearchParams(location.search);
+const USE_PUBLIC = params.get('broker') === 'test';
+const CFG = USE_PUBLIC
+  ? {broker:'wss://broker.emqx.io:8084/mqtt', host:'broker.emqx.io', topic:'fcf65430816b/test', autoConnect:true}
+  : {broker:'wss://broker-cn.emqx.io:8084/mqtt', host:'broker-cn.emqx.io', topic:'fcf65430816b', autoConnect:true};
 const STATE_TOPIC = CFG.topic + '/state';
+const STATE_TOPICS = USE_PUBLIC ? [STATE_TOPIC] : [STATE_TOPIC, CFG.topic + '/test/state'];
 const CMD_TOPIC = CFG.topic + '/cmd';
 const $ = id => document.getElementById(id);
 const nowMs = () => Date.now();
@@ -451,6 +457,35 @@ function parsePacket(raw){
   if(!j.mpu || !j.mag || !j.enc || !j.uwb || !j.gnss) throw new Error('缺少模块字段');
   return j;
 }
+function parseCompact(raw){
+  const txt = String(raw || '').trim();
+  if(!txt.startsWith('mode=')) return null;
+  const kv = {};
+  for(const part of txt.split(',')){
+    const i = part.indexOf('=');
+    if(i > 0) kv[part.slice(0,i)] = part.slice(i+1);
+  }
+  if(!('mode' in kv)) return null;
+  const has = k => Object.prototype.hasOwnProperty.call(kv, k);
+  const n = (k, d=0) => { const v = parseFloat(kv[k]); return Number.isFinite(v) ? v : d; };
+  const vm = n('vm', 0.321);
+  const uOk = n('uwb') !== 0;
+  const fwn = n('fwn', 1249);
+  return {
+    __compact:true,
+    t:0, up:null, fw:'v' + (fwn / 100).toFixed(2), mode:kv.mode || 'stop', cs:10,
+    s:[9,9,9], ok:[0,0,0], sa:0,
+    mpu:{ok:0,gz:0,bias:0,__na:true},
+    mag:{ok:n('mg') ? 1 : 0, hd:n('hd'), raw:0, b:null, sgn:1, zero:0},
+    enc:{l:n('vl'), r:n('vr'), tl:n('l') * vm, tr:n('r') * vm,
+         d:[n('ul'),n('ur')], odo:[0,0], s:n('od')},
+    uwb:{ok:uOk ? 1 : 0, d:n('d'), a:n('a'), f:0, g:0, b:0, age:null,
+         fd:n('d'), fa:n('a')},
+    gnss:{fix:n('fx') ? 1 : 0, src:0, mode:null, sat:n('sat'), gps:0, glo:0, bds:0,
+          hdop:null, la:n('la'), lo:n('lo'), cog:n('cog'), spd:n('spd'), age:null},
+    nav:{d:n('nd'), ne:n('ne')}, av:n('av')
+  };
+}
 function pushHistory(arr, v, max=90){
   if(typeof v !== 'number' || !isFinite(v)) return;
   arr.push(v); if(arr.length > max) arr.shift();
@@ -459,16 +494,22 @@ function ingest(raw){
   let j;
   try{ j = parsePacket(raw); }
   catch(e){
-    S.bad++;
-    log('收到无效报文：' + e.message, 'bad');
-    return false;
+    j = parseCompact(raw);
+    if(!j){
+      S.bad++;
+      log('收到无效报文：' + e.message, 'bad');
+      return false;
+    }
+    if(!S.last || !S.last.__compact){
+      log('收到正式固件紧凑状态：只含 UWB/编码器/GNSS，超声和 MPU 需测试固件', 'warn');
+    }
   }
   const first = !S.last;
   S.last = j; S.at = nowMs(); S.rx++;
   pushHistory(S.hist.sonar, j.s[0]);
   pushHistory(S.hist.gyro, j.mpu.gz);
   if(first) log('收到第一帧遥测 · ' + (j.fw || '未知固件'), 'ok');
-  if(j.fw && j.fw.indexOf('12.50') < 0) log('固件不是测试版：' + j.fw, 'warn');
+  if(!j.__compact && j.fw && j.fw.indexOf('测试') < 0) log('固件不是测试版：' + j.fw, 'warn');
   render();
   return true;
 }
@@ -480,6 +521,18 @@ function sonarClass(ok, d){
 }
 function renderSonar(){
   const j = S.last;
+  if(j && j.__compact){
+    document.querySelectorAll('.sonar-row[data-sonar]').forEach(row => {
+      row.className = 'sonar-row';
+      row.querySelector('i').style.width = '0%';
+      const val = row.querySelector('.val');
+      val.textContent = '—';
+      const small = document.createElement('small'); small.textContent = 'm'; val.appendChild(small);
+    });
+    setPill('sonarPill','未上报','');
+    setText('sonarAge','正式状态不含');
+    return;
+  }
   document.querySelectorAll('.sonar-row[data-sonar]').forEach((row, i) => {
     const ok = !!(j && j.ok && j.ok[i]);
     const d = j && typeof j.s[i] === 'number' ? j.s[i] : null;
@@ -499,6 +552,13 @@ function renderSonar(){
 function renderMpu(){
   const j = S.last, m = j && j.mpu;
   if(!m){ setPill('mpuPill','等待',''); return; }
+  if(m.__na){
+    setText('gyro','—'); setText('gyroBias','—');
+    setPill('mpuPill','未上报','');
+    setText('mpuAge','正式状态不含');
+    drawChart('mpuChart', [], -120, 120, '#FFB27A');
+    return;
+  }
   const gz = m.gz * 57.2958, bias = m.bias * 57.2958;
   setText('gyro', num(gz, 2));
   setText('gyroBias', num(bias, 2));
@@ -517,7 +577,7 @@ function renderMag(){
   setPill('magPill', m.ok ? '在线' : '离线', m.ok ? 'ok' : 'bad');
   const needle = $('magNeedle');
   needle.style.transform = 'rotate(' + (typeof m.hd === 'number' ? m.hd : 0) + 'deg)';
-  setText('magAge', m.ok ? '校准已加载' : '检查 GY-271');
+  setText('magAge', j.__compact ? '正式状态不含原始角' : (m.ok ? '校准已加载' : '检查 GY-271'));
 }
 function renderEnc(){
   const j = S.last, e = j && j.enc;
@@ -538,8 +598,15 @@ function renderUwb(){
   const j = S.last, u = j && j.uwb;
   if(!u){ setPill('uwbPill','等待',''); return; }
   setText('uwbD', num(u.d, 2)); setText('uwbA', num(u.a, 1));
-  setText('uwbFrames', u.g + ' / ' + u.b);
   setText('uwbFd', num(u.fd, 2)); setText('uwbFa', num(u.fa, 1));
+  if(j.__compact){
+    setText('uwbFrames','—'); setText('uwbCount','—'); setText('uwbQuality','—');
+    $('uwbQualityBar').style.width = '0%';
+    setPill('uwbPill', u.ok ? '在线' : '丢帧', u.ok ? 'ok' : 'bad');
+    setText('uwbAge', u.ok ? '正式状态' : '无标签');
+    return;
+  }
+  setText('uwbFrames', u.g + ' / ' + u.b);
   setText('uwbCount', u.f);
   const total = (u.g || 0) + (u.b || 0);
   const q = total ? clamp(u.g / total * 100, 0, 100) : 0;
@@ -553,6 +620,7 @@ function renderGnss(){
   const j = S.last, g = j && j.gnss;
   if(!g){ setPill('gnssPill','等待',''); return; }
   const cs = j.cs;
+  if(j.__compact) setText('gnssMode','正式状态');
   const hasConst = g.src === 4 || (g.gps + g.glo + g.bds) > 0;
   setText('gnssSat', g.sat || 0);
   setText('gnssFix', g.fix ? '已定位' : '无定位');
@@ -570,23 +638,31 @@ function renderGnss(){
 }
 function renderChecks(){
   const j = S.last, out = [];
-  if(!j){ out.push(['warn','没有遥测','烧录测试固件后，确认车端能连上测试 broker。']); }
+  if(!j){ out.push(['warn','没有遥测','确认车端在线，并且 broker 和主题与固件一致。']); }
   else {
-    if(nowMs() - S.at > 3000) out.push(['bad','遥测中断','最后一帧已超过 3 秒；检查 4G、测试 broker 和主题。']);
-    if(j.ok && j.ok.some(v=>!v)) out.push(['warn','超声波有通道无效','检查对应 ECHO 接线、供电和前方遮挡。']);
-    if(j.ok && j.ok[0] && j.s[0] < 0.30) out.push(['warn','前方距离偏近','当前前方 ' + j.s[0].toFixed(2) + ' m，注意避障阈值。']);
-    if(!j.mpu.ok) out.push(['bad','MPU6050 离线','检查 I2C 接线、AD0 地址和 BYPASS 配置。']);
-    else if(Math.abs(j.mpu.bias * 57.2958) > 5) out.push(['warn','陀螺零偏偏大','零偏 ' + (j.mpu.bias * 57.2958).toFixed(1) + ' °/s，静止时重新校准。']);
+    if(nowMs() - S.at > 3000) out.push(['bad','遥测中断','最后一帧已超过 3 秒；检查 4G、broker 和主题。']);
+    if(!j.__compact){
+      if(j.ok && j.ok.some(v=>!v)) out.push(['warn','超声波有通道无效','检查对应 ECHO 接线、供电和前方遮挡。']);
+      if(j.ok && j.ok[0] && j.s[0] < 0.30) out.push(['warn','前方距离偏近','当前前方 ' + j.s[0].toFixed(2) + ' m，注意避障阈值。']);
+      if(!j.mpu.ok) out.push(['bad','MPU6050 离线','检查 I2C 接线、AD0 地址和 BYPASS 配置。']);
+      else if(Math.abs(j.mpu.bias * 57.2958) > 5) out.push(['warn','陀螺零偏偏大','零偏 ' + (j.mpu.bias * 57.2958).toFixed(1) + ' °/s，静止时重新校准。']);
+    }
     if(!j.mag.ok) out.push(['bad','磁力计离线','检查 GY-271 供电和 I2C；不要贴电机/大电流线。']);
-    else if(j.mag.b < 5 || j.mag.b > 200) out.push(['warn','磁场强度异常','|B| = ' + j.mag.b.toFixed(1) + ' µT，检查磁干扰或校准。']);
+    else if(!j.__compact && typeof j.mag.b === 'number' && (j.mag.b < 5 || j.mag.b > 200)) out.push(['warn','磁场强度异常','|B| = ' + j.mag.b.toFixed(1) + ' µT，检查磁干扰或校准。']);
     if(Math.abs(j.enc.l - j.enc.r) > 0.06 && (Math.abs(j.enc.tl) > 0.03 || Math.abs(j.enc.tr) > 0.03)) out.push(['warn','左右轮速差偏大','先看轮胎打滑、编码器方向和速度环积分。']);
-    if(!j.uwb.ok || j.uwb.age > 2000) out.push(['warn','UWB 丢帧','标签距离/角度超过 2 秒没更新；检查标签和基站。']);
-    else if((j.uwb.g + j.uwb.b) > 20 && j.uwb.b / (j.uwb.g + j.uwb.b) > 0.25) out.push(['warn','UWB 野值偏多','坏帧占比 ' + Math.round(j.uwb.b / (j.uwb.g + j.uwb.b) * 100) + '%，检查遮挡/多径。']);
+    if(!j.__compact){
+      if(!j.uwb.ok || j.uwb.age > 2000) out.push(['warn','UWB 丢帧','标签距离/角度超过 2 秒没更新；检查标签和基站。']);
+      else if((j.uwb.g + j.uwb.b) > 20 && j.uwb.b / (j.uwb.g + j.uwb.b) > 0.25) out.push(['warn','UWB 野值偏多','坏帧占比 ' + Math.round(j.uwb.b / (j.uwb.g + j.uwb.b) * 100) + '%，检查遮挡/多径。']);
+    }
     if(!j.gnss.fix) out.push(['warn','GNSS 未定位','到开阔处等待；确认天线和 SIM 已就绪。']);
-    else if(j.gnss.sat < 6 || j.gnss.hdop > 5) out.push(['warn','定位质量一般','卫星 ' + j.gnss.sat + ' 颗，HDOP ' + j.gnss.hdop.toFixed(1) + '。']);
+    else if(j.gnss.sat < 6 || (typeof j.gnss.hdop === 'number' && j.gnss.hdop > 5)) out.push(['warn','定位质量一般','卫星 ' + j.gnss.sat + ' 颗，HDOP ' + num(j.gnss.hdop,1) + '。']);
     if((typeof j.cs !== 'number') || j.cs < 10) out.push(['warn','4G 链路未在线','当前状态：' + (typeof j.cs === 'number' ? (csNames[j.cs] || j.cs) : '未上报') + '；检查 SIM/天线/信号。']);
   }
-  if(!out.length) out.push(['ok','全部模块在线','当前帧没有触发阈值；可以开始做动作测试。']);
+  if(!out.length){
+    out.push(j && j.__compact
+      ? ['ok','正式状态已连通','UWB/编码器/GNSS 可见；超声波、MPU 和分星座星数要烧测试固件。']
+      : ['ok','全部模块在线','当前帧没有触发阈值；可以开始做动作测试。']);
+  }
   S.checks = out.slice(0, 7);
   const ul = $('checks'); ul.textContent = '';
   for(const [level, title, text] of S.checks){
@@ -628,6 +704,11 @@ function render(){
   setText('mode', j ? (modeNames[j.mode] || j.mode || '—') : '—');
   setText('uptime', j && typeof j.up === 'number' ? Math.floor(j.up / 60) + ' min' : '—');
   setText('pktCount', S.rx + ' 帧' + (S.bad ? ' · 坏帧 ' + S.bad : ''));
+  const note = $('dataNote');
+  if(note){
+    note.hidden = !(j && j.__compact);
+    if(j && j.__compact) note.textContent = '当前收到正式固件紧凑状态：UWB / 编码器 / GNSS 可用；超声波、MPU 和分星座星数需要烧测试固件。';
+  }
   renderSonar(); renderMpu(); renderMag(); renderEnc(); renderUwb(); renderGnss(); renderChecks();
   if(j){ $('raw').textContent = JSON.stringify(j, null, 2); }
 }
@@ -645,8 +726,8 @@ function connect(){
   }
   if(S.cli){ try{ S.cli.end(true); }catch(e){} S.cli = null; }
   S.connected = false;
-  link('connecting','正在连接 broker.emqx.io');
-  log('连接测试 broker…');
+  link('connecting','正在连接 ' + CFG.host);
+  log('连接 broker ' + CFG.host + '…');
   const clientId = 'fc-lab-web-' + Math.random().toString(16).slice(2, 10);
   const c = mqtt.connect(CFG.broker, {
     clientId, clean: true, reconnectPeriod: 4000, connectTimeout: 10000, keepalive: 30
@@ -655,18 +736,22 @@ function connect(){
   c.on('connect', () => {
     if(S.cli !== c) return;
     S.connected = true;
-    c.subscribe(STATE_TOPIC, {qos:0}, err => {
+    c.subscribe(STATE_TOPICS, {qos:0}, err => {
       if(S.cli !== c) return;
       if(err){ link('error','订阅失败', err.message); log('订阅失败：' + err.message, 'bad'); }
-      else { link('online','已订阅 ' + STATE_TOPIC); log('已连接并订阅测试主题', 'ok'); }
+      else {
+        const sub = USE_PUBLIC ? STATE_TOPIC : '正式 state + test/state';
+        link('online','已订阅 ' + sub);
+        log('已连接 ' + CFG.host + ' 并订阅遥测', 'ok');
+      }
     });
   });
   c.on('reconnect', () => { if(S.cli === c) link('connecting','正在重连…'); });
   c.on('close', () => {
     if(S.cli !== c) return;
     S.connected = false;
-    link('error','连接断开','会自动重连；车端数据不会写入正式控制台');
-    log('测试 broker 断开，等待自动重连', 'warn');
+    link('error','连接断开','会自动重连；这里只读遥测，不发控制');
+    log('broker 断开，等待自动重连', 'warn');
   });
   c.on('error', err => {
     if(S.cli !== c) return;
@@ -674,7 +759,7 @@ function connect(){
     log('broker 错误：' + (err && err.message ? err.message : '未知'), 'bad');
   });
   c.on('message', (topic, payload) => {
-    if(S.cli !== c || topic !== STATE_TOPIC) return;
+    if(S.cli !== c || !STATE_TOPICS.includes(topic)) return;
     ingest(payload.toString());
   });
 }
@@ -682,7 +767,7 @@ function disconnect(){
   if(S.cli){ try{ S.cli.end(true); }catch(e){} S.cli = null; }
   S.connected = false;
   link('idle','已手动断开');
-  log('已断开测试 broker');
+  log('已断开 broker');
 }
 function copyText(text){
   if(navigator.clipboard && navigator.clipboard.writeText){
@@ -709,9 +794,12 @@ window.addEventListener('resize', () => { scheduleRender(); });
 window.addEventListener('beforeunload', () => { if(S.cli){ try{ S.cli.end(true); }catch(e){} } });
 
 // 测试/演示入口：只在控制台调用，页面不显示假数据按钮
-window.__lab = { ingest, render, state:S, connect, disconnect, CFG, STATE_TOPIC, CMD_TOPIC };
+window.__lab = { ingest, render, state:S, connect, disconnect, CFG, STATE_TOPIC, STATE_TOPICS, CMD_TOPIC };
 
-log('测试台就绪；连接后只显示测试主题数据');
+$('brokerHost').textContent = CFG.host;
+log(USE_PUBLIC
+  ? '测试台就绪：公共测试 broker，只订阅 test/state'
+  : '测试台就绪：正式 broker；兼容正式紧凑 state 和 test/state');
 render();
 setInterval(() => { if(S.last) scheduleRender(); }, 500);
 if(CFG.autoConnect && !/[?&]noauto=1/.test(location.search)) setTimeout(connect, 600);

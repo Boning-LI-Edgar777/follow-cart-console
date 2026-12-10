@@ -6,10 +6,19 @@
 
 | 构建 | 版本号 | MQTT broker | 主题 | 用途 |
 |---|---|---|---|---|
-| 正式 | `v12.49 审查修正3` | `broker-cn.emqx.io:1883` | `fcf65430816b/state` | 正常跟随/导航/遥控 |
-| 测试遥测 | `v12.50 测试遥测` | `broker.emqx.io:1883` | `fcf65430816b/test/state` | 只做远程模块测试，不接正式控制 |
+| 正式 | `v12.51 平滑跟随` | `broker-cn.emqx.io:1883` | `fcf65430816b/state` | 正常跟随/导航/遥控 |
+| 测试遥测 | `v12.52 测试遥测` | `broker-cn.emqx.io:1883` | `fcf65430816b/test/state` | 只做远程模块测试，不接正式控制 |
 
-测试构建通过宏 `FC_TEST_BROKER=1` 打开，正式构建保持默认 `0`。测试构建每 500 ms 发一帧 JSON，正式构建仍发原来的紧凑 state 串。
+测试构建通过宏 `FC_TEST_BROKER=1` 打开，正式构建保持默认 `0`。两个构建现在连同一个国内 broker，只是主题和客户端 ID 不同；测试页只连一个 broker 就能同时看到正式紧凑 state 和测试 JSON。
+
+测试构建每 500 ms 发一帧 JSON，正式构建仍发原来的紧凑 state 串（`fwn=1251`）。
+
+## v12.51 跟随改动
+
+- `P_vMax` 从 `0.12` 提到 `0.22 m/s`；跟随加速/减速从 `0.5/0.9` 提到 `0.9/1.2 m/s²`。
+- 去掉“进 0.15 m 就停、出 0.30 m 才走”的双阈值迟滞，改成单一停车圈 `P_band`，默认 `0.10 m`。误差小于 10 cm 停车，超过就立刻按比例追，不再走走停停。
+- 线速度平滑系数 `0.35 → 0.55`，起步不再拖半秒。
+- 网页控制台的默认 `vMax`、`band`、`p4`、`p16` 已同步改成 `0.22` 和 `0.10`；否则控制台连接时发的 `cfg=` 会把固件默认值覆盖回去。
 
 ## 编译
 
@@ -27,17 +36,17 @@ arduino-cli compile --fqbn esp32:esp32:esp32 \
 
 ```bash
 arduino-cli compile --fqbn esp32:esp32:esp32 \
-  --build-property "compiler.cpp.extra_flags=-DFC_TEST_BROKER=1" \
+  --build-property "build.extra_flags=-DFC_TEST_BROKER=1" \
   --output-dir ./build/test \
   ./esp32_4g_car
 ```
 
-> 编译注意：`#endif` 同一行后面不能再写语句。`#endif  if (...)` 会让 `if` 被预处理器当成多余 token 丢掉，v12.49 审查修正3 已把这个 `publishState()` 的 350ms 限速判断移回下一行。
+> 编译注意：`#endif` 同一行后面不能再写语句。`#endif  if (...)` 会让 `if` 被预处理器当成多余 token 丢掉。v12.49 审查修正3 已把这个 `publishState()` 的 350ms 限速判断移回下一行。
 
 本仓库的 `build/` 已放入两份编译好的 bin：
 
-- `ESP32固件_v12.49_审查修正3.bin`：正式固件
-- `ESP32固件_v12.50_测试遥测.bin`：测试固件
+- `ESP32固件_v12.51_平滑跟随.bin`：正式固件，406992 B
+- `ESP32固件_v12.52_测试遥测.bin`：测试固件，413200 B
 
 ## 烧录
 
@@ -45,7 +54,7 @@ Arduino IDE 选择 **ESP32 Dev Module**，或者用 esptool：
 
 ```bash
 esptool.py --chip esp32 --port COMx --baud 921600 \
-  write_flash 0x10000 "ESP32固件_v12.50_测试遥测.bin"
+  write_flash 0x10000 "ESP32固件_v12.51_平滑跟随.bin"
 ```
 
 只烧应用分区时地址是 `0x10000`；如果整片擦除后第一次烧录，bootloader、分区表和应用要按 Arduino 默认地址一起烧。
@@ -65,6 +74,8 @@ JSON 字段：
 - `nav`：`d` 导航距离、`ne` 结束码
 - `av`：避障状态
 
+测试页也兼容正式紧凑 state：`mode`、`l/r`、`uwb`、`d/a`、`vl/vr`、`od`、`th`、`ul/ur`、`vm`、`hd`、`mg`、`nx/ny/nd`、`la/lo/fx/sat/fwn/av/ne/cog/spd`。紧凑 state 不含三路超声波和 MPU，页面会显示“未上报”，不会误报离线。
+
 ## 接线
 
 | 模块 | ESP32 引脚 |
@@ -80,6 +91,7 @@ JSON 字段：
 
 ## 已知限制
 
-- 测试 broker 是公共 EMQX 节点，无鉴权，主题 `fcf65430816b/test/*` 只适合测试，不要传密码、Wi-Fi、个人信息。
+- 正式和测试构建都使用 `broker-cn.emqx.io`，没有在固件里放 broker 账号密码；公共测试节点 `broker.emqx.io` 只保留给旧测试固件，通过网页 `?broker=test` 访问。
 - JSON 以 `AT+MPUB` 发出，代码会把 JSON 的双引号转义成 `\"`；这一层只在编译和网页假数据上验证过，真实 A76XX 模块的 MQTT 发布还需要上车确认。
-- 测试页只读，不发控制指令；正式控制仍用 `console.html` 和正式 broker。
+- 测试页只读，不发控制指令；正式控制仍用 `console.html` 和正式 broker。测试固件订阅 `fcf65430816b/test/cmd`，正式控制台发 `fcf65430816b/cmd`，两者不通。
+- 左轮单轮不转时，先用串口 `o 120 0` 看原始占空比、`b 0.3` 看闭环、`E` 看编码器；如果 `ul` 有占空比但 `vl` 一直 0，优先查左轮 B 通道/电机线/供电/机械卡死，不是跟随参数问题。
