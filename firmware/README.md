@@ -13,7 +13,7 @@
 
 ## 编译
 
-需要 Arduino CLI 和 ESP32 Arduino Core。FQBN 为 `esp32:esp32:esp32`。
+需要 Arduino CLI 和 ESP32 Arduino Core。FQBN 为 `esp32:esp32:esp32`。源码只用 ESP32 core 自带的 `Arduino.h`、`Preferences.h`、`Wire.h`，不需要额外库。
 
 正式构建：
 
