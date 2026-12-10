@@ -45,14 +45,28 @@ header{
 .brand{display:flex;align-items:baseline;gap:9px}
 .brand b{font-size:15px;font-weight:500;letter-spacing:.02em}
 .brand i{font-style:normal;font-size:9.5px;letter-spacing:.22em;color:var(--faint);text-transform:uppercase}
-.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-left:6px}
-.seg button{
-  border:0;background:transparent;color:var(--muted);height:30px;padding:0 15px;
-  font:12.5px/1 var(--sans);cursor:pointer;transition:.15s;position:relative;
+.seg{
+  display:flex;align-items:stretch;margin-left:10px;
+  border:1px solid rgba(242,238,230,.18);border-radius:10px;overflow:hidden;
+  background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.018));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.045), 0 1px 2px rgba(0,0,0,.22);
 }
-.seg button+button{border-left:1px solid var(--line)}
-.seg button:hover{color:var(--text);background:rgba(242,238,230,.04)}
-.seg button.on{color:#0F0E0C;background:var(--accent);font-weight:500}
+.seg button{
+  border:0;background:transparent;color:var(--muted);height:36px;padding:0 20px;
+  font:13px/1 var(--sans);letter-spacing:.04em;cursor:pointer;
+  transition:color .16s,background .16s,box-shadow .16s;position:relative;
+}
+.seg button+button{border-left:1px solid rgba(242,238,230,.10)}
+.seg button:not(.on):hover{color:var(--text);background:rgba(242,238,230,.06)}
+.seg button.on{
+  color:#fff;font-weight:600;
+  background:linear-gradient(180deg,#FF7F45 0%,var(--accent) 52%,#F05A1E 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.30), inset 0 -1px 0 rgba(80,22,0,.16),
+             0 0 0 1px rgba(255,107,44,.16), 0 4px 12px rgba(255,107,44,.18);
+  text-shadow:0 1px 1px rgba(120,40,8,.18);
+}
+.seg button.on + button{border-left-color:transparent}
+.seg button:focus-visible{outline:2px solid rgba(255,107,44,.65);outline-offset:-2px}
 .spacer{flex:1}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);transition:.25s}
 .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(79,168,122,.16)}
@@ -574,27 +588,43 @@ footer kbd{
 /* ===== 竖屏手机 / 窄屏 ===== */
 @media (max-width:860px) and (orientation:portrait){
   /* header 的 backdrop-filter 会把 fixed 子元素困在 header 里，竖屏必须关掉 */
-  header{height:48px;gap:8px;padding:0 10px;backdrop-filter:none;-webkit-backdrop-filter:none}
+  header{
+    height:94px;display:grid;grid-template-columns:auto 1fr auto auto auto;
+    grid-template-rows:36px 38px;align-items:center;gap:4px 6px;padding:8px 10px;
+    backdrop-filter:none;-webkit-backdrop-filter:none;
+  }
+  .brand{grid-column:1;grid-row:1;align-self:center}
   .brand i{display:none}
   .brand b{font-size:13.5px}
-  /* 模式切换 = 底部标签栏（原生 App 惯例），拇指操作；右侧让位给安全键 */
+  .spacer,.lagchip{display:none}
+  #btnReload{grid-column:3;grid-row:1}
+  .connpill{grid-column:4;grid-row:1}
+  #btnGear{grid-column:5;grid-row:1}
+  /* 模式切换放回顶栏第二行：整行分段控件，比底部标签栏更符合地图工具的视线顺序 */
   .seg{
-    position:fixed;left:0;right:112px;bottom:0;z-index:25;margin:0;
-    height:calc(50px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);
-    border:0;border-top:1px solid var(--line);border-radius:0;
-    background:rgba(23,22,20,.92);backdrop-filter:blur(12px);
+    position:static;grid-column:1/-1;grid-row:2;
+    width:100%;height:38px;margin:0;padding:0;
+    border:1px solid rgba(242,238,230,.18);border-radius:10px;overflow:hidden;
+    background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.018));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.045), 0 1px 2px rgba(0,0,0,.22);
+    backdrop-filter:none;
   }
-  .seg button{flex:1 1 0;height:38px;margin:6px 4px;padding:0 6px;font-size:12.5px;border-radius:12px;letter-spacing:.06em}
-  .seg button+button{border-left:0}
-  .seg button.on{background:rgba(255,107,44,.16);color:var(--accent);font-weight:600}
-  /* 安全键并入底栏最右：永远在拇指区，且不遮任何内容 */
+  .seg button{flex:1 1 0;height:36px;margin:0;padding:0 6px;font-size:13px;border-radius:0;letter-spacing:.04em}
+  .seg button+button{border-left:1px solid rgba(242,238,230,.10)}
+  .seg button.on{
+    background:linear-gradient(180deg,#FF7F45 0%,var(--accent) 52%,#F05A1E 100%);
+    color:#fff;font-weight:600;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.30), inset 0 -1px 0 rgba(80,22,0,.16),
+               0 4px 12px rgba(255,107,44,.18);
+  }
+  /* 安全键保留底部：整条底栏只放安全控制，急停始终在拇指区 */
   .rail{
-    position:fixed;left:auto;right:0;bottom:0;z-index:26;gap:8px;justify-content:center;
-    height:calc(50px + env(safe-area-inset-bottom));padding:0 10px env(safe-area-inset-bottom);
+    position:fixed;left:0;right:0;bottom:0;z-index:26;gap:8px;justify-content:flex-end;
+    height:calc(50px + env(safe-area-inset-bottom));padding:0 12px env(safe-area-inset-bottom);
     background:rgba(23,22,20,.92);backdrop-filter:blur(12px);
-    border:0;border-top:1px solid var(--line);border-left:1px solid var(--line);
+    border:0;border-top:1px solid var(--line);
   }
-  .railcap{display:none}
+  .railcap{display:block;margin-right:auto;font-size:10px}
   .rbtn.pause{width:38px;height:38px;font-size:10.5px}
   .rbtn.estop{width:44px;height:44px;font-size:12px}
   body{padding-bottom:calc(50px + env(safe-area-inset-bottom))}
@@ -927,7 +957,7 @@ footer kbd{
   <span id="footTip">拖绿点设目标</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-10e · fw v12.47</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-10i · fw v12.49</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -960,14 +990,14 @@ const S = {
   /* v12.44 车端磁力计 + 固件导航 */
   hd:null, magOk:0, nx:0, ny:0, nxAt:0, navD:null, navDAt:0, navSent:false, navGoal:null, navSentAt:0,
   /* v12.47 固件连续航点：fwn>=1247 才用 5m + navnext；旧固件退回 10m */
-  fwn:0, navFrame:null, navSoft:false,
+  fwn:0, navFrame:null, navSoft:false, navSoftAt:0, avAlarm:false, navEnd:0,
   /* v12.46 4G 多模定位 + 高德地图 */
-  gps:{lat:0, lon:0, fix:0, sat:0, cog:0}, gmapTarget:null,
+  gps:{lat:0, lon:0, fix:0, sat:0, cog:0, spd:0, t:0}, gmapTarget:null,
   route:null, routeMode:'line',
   /* v12.47 网页：地图跟随、规划中、目的地名字、最近去处 */
   followMap:true, planning:false, placeName:'', recent:[],
   /* v12.47 网页：导航中手动接管（停车 + 低速方向纠正） */
-  override:false, overrideTimer:null, overrideIdle:true,
+  override:false, overrideTimer:null, overrideIdle:true, overrideAt:0, overrideRetryAt:0, overrideRetries:0,
   lastRx:0, lag:0, sentAt:0,
   safe:'L0', lostAt:0,
   t:0
@@ -983,6 +1013,9 @@ let PPM = 70, W=0, H=0;
 
 function resize(){
   const r = cv.getBoundingClientRect();
+  /* 画布在导航模式切换的瞬间可能还是 display:none，宽高为 0；
+     这时不覆盖 W/H，否则 PPM 变成 0，回到场地模式会画出一张空白图。 */
+  if(!r.width || !r.height) return;
   const dpr = Math.min(devicePixelRatio||1, 2);
   W = r.width; H = r.height;
   cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr);
@@ -1496,8 +1529,8 @@ function paintCard(){
 
   if(S.planning){
     $('gmapRouteTxt').textContent = '正在规划路线…（先按直线预览）';
-    $('rcGo').disabled = !S.running;
-    $('rcGo').textContent = S.running ? '暂停' : '规划中…';
+    $('rcGo').disabled = true;             /* 还没算完，别让用户点“开始”去撞旧目标 */
+    $('rcGo').textContent = '规划中…';
     $('rcProg').style.width = '0%';
     return;
   }
@@ -1527,7 +1560,7 @@ function paintCard(){
 /* 从当前段到终点还剩多少米（沿折线） */
 function routeRemain(){
   const r = S.route; if(!r) return 0;
-  const car = carGcj();
+  const car = carNavGcj();
   let total = 0;
   if(car && r.legs[r.idx]) total += metersBetween(car, r.legs[r.idx]);
   for(let i = Math.max(0, r.idx); i < r.legs.length; i++){
@@ -1552,8 +1585,15 @@ function recAdd(name, lng, lat){
   amapPut('fcRecent', JSON.stringify(S.recent));
   recRender();
 }
+let gRecSig = '';
 function recRender(){
   const el = $('rcRecent'); if(!el) return;
+  /* HUD 每 5Hz 会调用 recRender；最近去处只有 0~3 条，没必要每次清空重建 DOM。
+     用签名挡住无变化的重复重建，手机端点按不会因为按钮被换掉而丢 click。 */
+  const sig = (S.override || S.gmapTarget || S.route) ? 'hidden'
+            : 'r:' + S.recent.map(x => x.name + '|' + x.lng + '|' + x.lat).join(';');
+  if(sig === gRecSig) return;
+  gRecSig = sig;
   el.innerHTML = '';
   if(S.override || S.gmapTarget || S.route) return;
   S.recent.forEach(x => {
@@ -1619,6 +1659,9 @@ function doSearch(kw){
             ad.textContent = [p.cityname, p.address].filter(Boolean).join(' · ') || '高德地点';
             b.append(nm, ad);
             b.onclick = ()=>{
+              /* 搜索结果层在地图上方；记一下关闭时刻，防止同一次点击又穿透到地图，
+                 在地图上再落一个“地图选点”，把刚选的搜索结果覆盖掉。 */
+              gSearchClosedAt = Date.now();
               searchClose();
               placeTarget({ lng: loc.getLng(), lat: loc.getLat() }, p.name || '搜索结果');
             };
@@ -1682,7 +1725,7 @@ function initMap(){
 
   /* 点地图 = 选目标（只在导航模式、且已经有定位时） */
   gMap.on('click', ev=>{
-    if(S.mode !== 'nav') return;
+    if(S.mode !== 'nav' || S.override) return;
     if(Date.now() - gSearchClosedAt < 700){ gSearchClosedAt = 0; return; } /* 刚才那一下只是在收搜索列表 */
     if($('gmapResults').classList.contains('on')){ searchClose(); return; }
     if(!S.gps.fix){ toast('还没定位：串口发 L 看 GNSS 状态'); return; }
@@ -1723,6 +1766,7 @@ function initMap(){
 
   setTimeout(()=>{ if(gMap) gMap.resize(); }, 120);
   mapTick(true);
+  if(S.route) fitRoute();          /* 路线比地图先算出来时，地图加载完再套一次全程视野 */
 }
 
 function paintLocBtn(){
@@ -1742,6 +1786,7 @@ function placeTarget(t, name){
   if(name && name !== '地图选点') recAdd(name, t.lng, t.lat);
   S.navSent = false;
   S.navD = null;
+  S.navEnd = 0;
   buildRoute(t);
   paintCard();
 }
@@ -1778,7 +1823,8 @@ function navFrameEnsure(){
 }
 function carNavGcj(){
   const f = S.navFrame;
-  if(!f || typeof S.nx !== 'number' || typeof S.ny !== 'number' || !isFinite(S.nx) || !isFinite(S.ny)) return carGcj();
+  if(!f || !S.nxAt || Date.now() - S.nxAt > 3000 ||
+     typeof S.nx !== 'number' || typeof S.ny !== 'number' || !isFinite(S.nx) || !isFinite(S.ny)) return carGcj();
   const c = Math.cos(f.lat * D2R);
   return { lng: f.lng + S.nx / (111320.0 * c), lat: f.lat + S.ny / 111320.0 };
 }
@@ -1818,7 +1864,11 @@ function pathLen(pts){
 }
 
 function buildRoute(dest){
-  const o = carGcj();
+  /* 起点优先用“GPS 锚点 + 里程计 nx/ny”：短距离比 GPS 的 2~5 m 噪声稳。
+     没有有效 frame 时 carNavGcj() 会自己退回 GPS；但 GPS 完全没 fix 时不规划，
+     否则会拿一个旧 frame 画出一条根本发不出去的路线。 */
+  if(!S.gps.fix){ toast('还没定位，没法规划路线'); paintCard(); return; }
+  const o = carNavGcj();
   const seq = ++gPlanSeq;
   S.route = null;
   S.planning = false;
@@ -1877,7 +1927,10 @@ function setRoute(kind, pts, legs){
   S.route = { kind, pts, legs, idx: 0, dist: pathLen(pts), drawn: false };
   S.navSent = false;
   S.navD = null;
+  S.navDAt = 0;
   S.navSoft = false;
+  S.navSoftAt = 0;
+  S.navEnd = 0;
   S.navFrame = null;          /* 新路线用一次新 GPS 原点，再靠 nx/ny 连续推 */
   if(gTgtMk) gTgtMk.show();
   if(gTgtMk && S.gmapTarget) gTgtMk.setPosition([S.gmapTarget.lng, S.gmapTarget.lat]);
@@ -1893,7 +1946,12 @@ function fitRoute(){
   if(!gMap || !gRouteCase) return;
   S.followMap = false;
   paintLocBtn();
-  try{ gMap.setFitView([gRouteCase], false, [80, 46, 70, 78], 17); }catch(_){}
+  /* 视野下边要给底部路线卡留位置；手机上卡片高约 160~190px，
+     固定留 70px 会把终点/最后一段压在卡片下面。 */
+  const card = $('gmapCard');
+  const ch = card ? card.getBoundingClientRect().height : 0;
+  const bottom = Math.max(70, Math.min(230, Math.round(ch + 24)));
+  try{ gMap.setFitView([gRouteCase], false, [78, 34, bottom, 34], 17); }catch(_){}
 }
 
 function drawRoute(){
@@ -1917,8 +1975,11 @@ function updateRouteUI(){
 function clearRoute(){
   gPlanSeq++;                    /* 让还在路上的规划结果作废 */
   const was = !!S.route || S.planning;
-  S.route = null; S.gmapTarget = null; S.navSent = false; S.navD = null;
-  S.planning = false; S.placeName = ''; S.navSoft = false; S.navFrame = null;
+  S.route = null; S.gmapTarget = null; S.navSent = false;
+  S.navD = null; S.navDAt = 0; S.navSoft = false;
+  S.navSoftAt = 0;
+  S.planning = false; S.placeName = ''; S.navFrame = null;
+  S.navEnd = 0; S.avAlarm = false;
   if(gRouteLine) gRouteLine.hide();
   if(gRouteCase) gRouteCase.hide();
   if(gPreview) gPreview.hide();
@@ -1966,7 +2027,12 @@ function targetToCar(t, car){
   const cLng = Array.isArray(c) ? c[0] : c.lng;
   const dN = (t.lat - cLat) * 111320.0;
   const dE = (t.lng - cLng) * 111320.0 * Math.cos(cLat * D2R);
-  const h  = (typeof S.hd === 'number' && S.magOk) ? S.hd : (g.cog || 0);
+  /* 没有磁力计时才用 GPS 航迹角；车停着时航迹角是噪声（常见 255°），
+     必须要求“确实在动”才敢拿它当车头方向。 */
+  const gpsCogOk = typeof g.cog === 'number' && isFinite(g.cog) &&
+                   g.cog >= 0 && g.cog < 360 &&
+                   typeof g.spd === 'number' && g.spd > 0.25;
+  const h  = (typeof S.hd === 'number' && S.magOk) ? S.hd : (gpsCogOk ? g.cog : 0);
   const hr = h * D2R;
   return {
     fwd:  dE * Math.sin(hr) + dN * Math.cos(hr),
@@ -2003,18 +2069,21 @@ function mapTick(force){
     carPos = gCarSmooth || raw;
     gCarMk.setPosition(carPos);
     gCarMk.show();
-    const h = (typeof S.hd === 'number' && S.magOk) ? S.hd : (g.cog || 0);
+    const h = (typeof S.hd === 'number' && S.magOk)
+      ? S.hd
+      : (typeof g.cog === 'number' && isFinite(g.cog) && g.spd > 0.25 ? g.cog : 0);
     gCarMk.setAngle(h);
     if(gAccC){
       gAccC.setCenter(carPos);
       gAccC.setRadius(acc ? Math.max(2, acc.m) : 10);
       if(acc) gAccC.show(); else gAccC.hide();
     }
-    /* 跟随：只在车明显移动后追一次，且至少隔 1.2 s，免得画面抖 */
+    /* 跟随：车明显移动后追一次，至少隔 0.9 s；0.16m/s 时约 3 s 重新居中一次，
+       比原来 3m 门限（约 19 s）更接近导航 App 的“车一直在视野中间”。 */
     if(S.followMap){
       const moved = !gLastFollowPos ||
-        metersBetween({ lng: gLastFollowPos[0], lat: gLastFollowPos[1] }, { lng: carPos[0], lat: carPos[1] }) > 3;
-      if(!gMapCentered || (moved && Date.now() - gFollowAt > 1200)){
+        metersBetween({ lng: gLastFollowPos[0], lat: gLastFollowPos[1] }, { lng: carPos[0], lat: carPos[1] }) > 0.5;
+      if(!gMapCentered || (moved && Date.now() - gFollowAt > 900)){
         gMapCentered = true; gFollowAt = Date.now(); gLastFollowPos = carPos;
         try{ if(typeof gMap.panTo === 'function') gMap.panTo(carPos); else gMap.setCenter(carPos); }
         catch(_){ gMap.setCenter(carPos); }
@@ -2097,6 +2166,9 @@ function syncMap(){
   }else{
     searchClose();
     bannerOff();
+    /* 导航模式刚隐藏时 canvas 可能还是 0 尺寸；等布局切回场地再量一次，
+       否则切回场地会看到空白画布（PPM=0）。 */
+    setTimeout(resize, 80);
   }
 }
 
@@ -2120,6 +2192,14 @@ $('amapSecIn').value = amapGet('fcAmapSec');
 /* 路线方式：直线 / 步行 / 驾车（改了就按新方式重算当前目的地） */
 $('gmapMode').onclick = e=>{
   const b = e.target.closest('button'); if(!b) return;
+  /* 正在跑导航时改路线方式：先停车再重算，避免车端还按旧航点走、
+     网页却已经换成另一条线，出现“车在旧路、图在新路”的错位。 */
+  if(S.running && S.mode === 'nav'){
+    S.running = false; S.navSent = false; S.navD = null; S.navDAt = 0;
+    syncRunBtn();
+    if(cli && S.link){ cli.publish(TOPIC_CMD, 'navstop'); cli.publish(TOPIC_CMD, 'stop'); }
+    toast('已暂停，按新的路线方式重算');
+  }
   S.routeMode = b.dataset.rm;
   [...$('gmapMode').children].forEach(x=>x.classList.toggle('on', x===b));
   if(S.gmapTarget) buildRoute(S.gmapTarget);
@@ -2144,8 +2224,9 @@ $('gmapMode').onclick = e=>{
   });
   clr.onclick = ()=>{ inp.value = ''; clr.hidden = true; searchClose(); inp.focus(); };
   document.addEventListener('pointerdown', e=>{
-    if(e.target.closest('#gmapSearch')) return;
-    if($('gmapResults').classList.contains('on')) gSearchClosedAt = Date.now();
+    /* 点搜索结果时不能先关列表：pointerdown 里 innerHTML='' 会把按钮删掉，
+       后续 click 永远不触发，表现就是“搜得到但点不进去”。 */
+    if(e.target.closest('#gmapSearch') || e.target.closest('#gmapResults')) return;
     searchClose();
   });
 })();
@@ -2172,7 +2253,9 @@ $('rcTake').onclick = ()=>{ if(!S.override) beginOverride(); };
 $('navTake').onclick = toggleOverride;
 
 $('gmapClear').onclick = ()=>{
-  if(S.override){ endOverride(false); clearRoute(); log('路线已清空'); return; }
+  /* 接管态下这个按钮显示「退出」：只退出接管，保留原目的地和路线，
+     用户随后可点「回到导航」从当前位置重规；不要顺手把目的地清掉。 */
+  if(S.override){ endOverride(false); return; }
   if(S.running && S.mode === 'nav' && cli && S.link){
     cli.publish(TOPIC_CMD, 'navstop');
     cli.publish(TOPIC_CMD, 'stop');
@@ -2193,8 +2276,9 @@ function refreshConn(){
   if(!p) return;
   if(carOnline()){ d.className='dot on';   t.textContent='车在线'; p.className='connpill on'; }
   else if(S.link){ d.className='dot warn'; t.textContent='车离线'; p.className='connpill warn'; }
+  else if(cli){    d.className='dot warn'; t.textContent='重连中'; p.className='connpill warn'; }
   else           { d.className='dot';      t.textContent='未连接'; p.className='connpill'; }
-  p.title = S.link ? '点击断开 broker' : '点击连接 broker';
+  p.title = S.link ? '点击断开 broker' : cli ? '点击断开并重新连接' : '点击连接 broker';
 }
 
 let wasCarOn = false;
@@ -2255,10 +2339,14 @@ function hud(){
   $('bR').style.background = mvR<-0.01 ? 'var(--danger)' : 'var(--accent)';
 
   $('sMode').textContent = {follow:'跟随',nav:'导航',remote:'遥控',inject:'跟随（注入）'}[S.mode];
-  $('sSens').textContent = S.sens.valid?'正常':'丢失';
-  $('sSens').className = 'v ' + (S.sens.valid?'ok':'bad');
-  $('sAng').textContent = S.sens.valid ? (S.sens.a>=0?'+':'')+S.sens.a.toFixed(1)+'°' : '—';
-  $('sAng').className = 'v ' + (S.sens.valid?(Math.abs(S.sens.a)<6?'ok':Math.abs(S.sens.a)<20?'warn':'bad'):'');
+  /* 车在线时以 UWB 实测为准；不能用本地模型（S.sens）冒充“正常”，否则车没插标签也显示正常。 */
+  const sensOk = carOn ? uwbLive : S.sens.valid;
+  const sensA  = sensOk ? (S.sens.a || 0) : 0;
+  $('sSens').textContent = sensOk?'正常':'丢失';
+  $('sSens').className = 'v ' + (sensOk?'ok':'bad');
+  $('sAng').textContent = sensOk ? (sensA>=0?'+':'')+sensA.toFixed(1)+'°' : '—';
+  $('sAng').className = 'v ' + (sensOk?(Math.abs(sensA)<6?'ok':Math.abs(sensA)<20?'warn':'bad'):'');
+  if($('fxW')) $('fxW').textContent = 'ω = '+P.kpTh+' × '+sensA.toFixed(1)+'°';
 
   /* v12.44：磁航向与导航状态 */
   const hdOk = (typeof S.hd === 'number') && S.magOk;
@@ -2268,8 +2356,9 @@ function hud(){
     $('sHd').title = hdOk ? '车头相对零偏方向（0°=北，顺时针）' : '磁力计未就绪';
   }
   if($('sNav')){
+    const navFresh = typeof S.navD === 'number' && S.navDAt >= S.navSentAt;
     if(S.mode !== 'nav') $('sNav').textContent = '待机';
-    else if(S.running && typeof S.navD === 'number') $('sNav').textContent = '剩 '+S.navD.toFixed(2)+' m';
+    else if(S.running && navFresh) $('sNav').textContent = '剩 '+S.navD.toFixed(2)+' m';
     else if(S.running) $('sNav').textContent = '执行中';
     else $('sNav').textContent = '待机';
   }
@@ -2370,37 +2459,53 @@ let cli = null, lastPub = 0;
 function connect(){
   if(cli) return;
   $('connTxt').textContent = '连接中…'; $('connDot').className = 'dot warn';
-  cli = mqtt.connect(BROKER, {
+  const c = mqtt.connect(BROKER, {
     clientId: PREFIX + Math.random().toString(16).slice(2,8),
     clean:true, connectTimeout:8000, reconnectPeriod:3000, keepalive:30
   });
+  cli = c;
+  /* 旧 client 的回调可能在新 client 建立后才到（快速断开/重连）：
+     所有回调先确认自己仍是当前 cli，否则会把新连接的状态改坏。 */
+  const stale = () => cli !== c;
 
-  cli.on('connect', ()=>{
+  c.on('connect', ()=>{
+    if(stale()) return;
     S.link = true;
     /* 安全：连上的这一刻一律回到"暂停"。离线时点过「开始」（只是跑本地模型）也不会带过来，
        否则一连上就按旧状态发速度，车直接走。 */
-    S.running = false; S.estop = false; syncRunBtn();
+    S.running = false; S.estop = false;
+    S.navSent = false; S.navD = null; S.navDAt = 0;
+    syncRunBtn();
     refreshConn();
-    cli.subscribe(TOPIC_ST);
+    c.subscribe(TOPIC_ST);
     log('broker 已连接，等待车端上报…');
+    /* 订阅后立刻发一次 stop，不留 800ms 的空窗；参数配置仍延迟，等 MQTT 通道稳定。 */
+    c.publish(TOPIC_CMD, 'stop');
     setTimeout(()=>{
+      if(stale() || !S.link) return;
       lastCfg=''; lastAvd=''; lastVC=''; sendCfg();
-      cli.publish(TOPIC_CMD, 'stop');       /* 连上先停车，绝不自动开动 */
       log('已连接：默认暂停，点「开始」才发速度指令');
     }, 800);
   });
 
-  cli.on('message', (t,p)=>{
-    if(t !== TOPIC_ST) return;
+  c.on('message', (t,p)=>{
+    if(stale() || t !== TOPIC_ST) return;
     onStateText(p.toString());
   });
 
-  cli.on('close', ()=>{
-    S.link = false; S.live = false;
+  c.on('close', ()=>{
+    if(stale()) return;
+    /* 不要在这里把 cli 置空：mqtt.js 的 reconnectPeriod 会继续自动重连。
+       置空会让旧 client 在后台偷偷重连，用户再点一次又建一个新 client，两个都订阅，
+       状态互相打架。保留 cli， reconnect 成功时同一个 on('connect') 会把链路恢复。 */
+    S.link = false; S.live = false; S.lastRx = 0;
+    S.running = false; S.navSent = false; S.navD = null; S.navDAt = 0;
+    syncRunBtn();
     if(S.override){ endOverride(false); banner('连接断开：接管已退出，车端会在 3 秒内自停', 'bad', 0); }
     refreshConn();
   });
-  cli.on('error', ()=>{
+  c.on('error', ()=>{
+    if(stale()) return;
     const d = $('connDot'), t = $('connTxt');
     if(d) d.className = 'dot bad';
     if(t) t.textContent = '连接失败';
@@ -2411,7 +2516,12 @@ function connect(){
    台架/调试也能直接喂一条假数据自测（onStateText('mode=nav,hd=337,...')） */
 function onStateText(txt){
   S.lastRx = Date.now();
-  if(S.lastPubAt) S.lag = Math.min(9999, Date.now() - S.lastPubAt);
+  /* 链路时延只对“每100ms都发”的遥控/直驱有意义；导航一段只发一次，
+     不能拿上一段的发送时刻算时延，否则会显示成 3s、5s 的假延迟。 */
+  if(S.lastPubAt){
+    const age = Date.now() - S.lastPubAt;
+    S.lag = age < 2500 ? Math.min(9999, age) : 0;
+  }
   if(!S.live){ S.live = true; log('收到车端数据，切换到真车'); }
   /* 兼容三种格式：key=value、JSON、旧的 L=.. R=.. */
   const mm = /(?:^|,)mode=([a-z]+)/.exec(txt);     /* 车端模式字符串单独记一份 */
@@ -2456,18 +2566,47 @@ function onStateText(txt){
     }
     /* v12.44：磁航向 / 固件导航位姿 */
     if(typeof j.hd === 'number' && !isNaN(j.hd)){ S.hd = j.hd; S.magOk = (j.mg|0); }
-    if(typeof j.nx === 'number' && isFinite(j.nx)){ S.nx = j.nx; S.ny = (isFinite(j.ny) ? j.ny : 0); S.nxAt = Date.now(); }
+
+    /* nx/ny 必须成对有效：只收到 nx 就把 ny 当 0，会让车标瞬间跳到几百米外。 */
+    if(typeof j.nx === 'number' && isFinite(j.nx) &&
+       typeof j.ny === 'number' && isFinite(j.ny)){
+      /* 车端重启/台架重设原点：nx/ny 会突然归零。此时旧 navFrame 已失效，
+         不重置会把“前/左”算到旧原点上，越走越偏。 */
+      if(S.navFrame && Math.hypot(j.nx - S.nx, j.ny - S.ny) > 3.0){
+        S.navFrame = null; S.navD = null; S.navDAt = 0;
+        log('车端位姿跳变 >3m：重置导航原点');
+      }
+      S.nx = j.nx; S.ny = j.ny; S.nxAt = Date.now();
+    }
     if(typeof j.nd === 'number' && isFinite(j.nd)){ S.navD = j.nd; S.navDAt = Date.now(); }
+
+    const prevFwn = S.fwn;
     if(typeof j.fwn === 'number' && isFinite(j.fwn)){ S.fwn = j.fwn; }
+    /* 固件 AvState：5=AV_ALARM。避障报警时 navnext 会被车端拒绝，
+       网页不能凭上一段的旧 nd 继续软换点，否则路线会空跳。 */
+    if(typeof j.av === 'number' && isFinite(j.av)) S.avAlarm = (j.av|0) === 5;
+    if(typeof j.ne === 'number' && isFinite(j.ne)) S.navEnd = j.ne|0;
+    /* 固件从旧版（10m 航点）升到 v12.47（5m+navnext）时，已规划好的 10m 路线不会自动变密。
+       只要路线还在、车没在跑，就按新 legStep 重算一次。 */
+    if(prevFwn < 1247 && S.fwn >= 1247 && S.route && !S.running && S.gmapTarget){
+      buildRoute(S.gmapTarget);
+    }
+
     /* v12.46：GNSS（WGS-84） */
-    if(typeof j.la === 'number' && typeof j.lo === 'number'){
-      const fx = (j.fx|0) === 1;
+    if(typeof j.la === 'number' && isFinite(j.la) &&
+       typeof j.lo === 'number' && isFinite(j.lo)){
+      const fx = (j.fx|0) === 1 &&
+                 !(Math.abs(j.la) < 1e-7 && Math.abs(j.lo) < 1e-7); /* 0,0 是模块未定位的典型假值 */
       S.gps.lat = j.la; S.gps.lon = j.lo;
       S.gps.fix = fx ? 1 : 0;
       S.gps.sat = j.sat|0;
       S.gps.t = Date.now();
       if(fx && !S.gps.fixAt) S.gps.fixAt = Date.now();
+      if(!fx) S.gps.fixAt = 0;
     }
+    /* 航迹角/地速用于“没有磁力计时”的车头方向兜底；停车时航迹角是随机的，不能拿来转向。 */
+    if(typeof j.cog === 'number' && isFinite(j.cog)) S.gps.cog = j.cog;
+    if(typeof j.spd === 'number' && isFinite(j.spd)) S.gps.spd = j.spd;
     if(j.uwb === 1 && typeof j.d === 'number' && !isNaN(j.d)){
       S.fD = j.d; S.fA = j.a || 0;
       S.sens = { d:j.d, a:j.a||0, valid:true, src:'uwb' };
@@ -2533,6 +2672,8 @@ function advanceRoute(soft){
     S.navSent = false;          /* 下一拍 publish() 立刻发新的一段 */
     S.navD = null; S.navDAt = 0;
     S.navSoft = !!soft;
+    S.navSoftAt = soft ? Date.now() : 0;
+    S.navEnd = 0;               /* 上一段的结束标记不能带到下一段 */
     S.navSentAt = Date.now();
     log('路线 → 第 ' + (r.idx + 1) + '/' + r.legs.length + ' 段' + (soft ? '（软换点，不停车）' : ''));
     mapTick(true);
@@ -2553,23 +2694,57 @@ function finishRoute(reason){
 function routeTick(){
   const r = S.route;
   if(!r || S.mode !== 'nav' || !S.running || !S.navSent) return;
-  if(!S.gps.fix || !S.gps.t || Date.now() - S.gps.t > 5000) return;   /* GPS 丢了就别瞎推进 */
   const dt = Date.now() - S.navSentAt;
   if(dt < 700) return;                       /* 刚发出去，等车先动 */
   const last = r.idx >= r.legs.length - 1;
+  /* 只认“本段发出去之后”的 nd。刚换段时上一段的 nd 可能还是 0.02，
+     不卡时间戳就会立刻把下一段也判成到位，路线一段段空跳。 */
+  const freshD = typeof S.navD === 'number' && S.navDAt &&
+                 S.navDAt >= S.navSentAt - 50;
+
+  /* 车端明确说“这一段为什么结束”时，以它为准：
+     1=到位（可以下一段/收尾），2~6=报警/掉线/急停/超时/取消（必须停，不能拿 nd=0 当到位）。
+     v12.48 状态串新增 ne=；旧固件没有 ne，仍走下面的 nd 兜底。 */
+  if(S.navEnd){
+    /* 刚软换点后，车端可能把上一段的“到位”晚到地报上来；不能拿它再跳一段。 */
+    if(S.navEnd === 1 && S.navSoftAt && Date.now() - S.navSoftAt < 1200){
+      S.navEnd = 0;
+      return;
+    }
+    if(S.navEnd === 1){
+      if(r.idx < r.legs.length - 1) advanceRoute(false);
+      else finishRoute('到位');
+    }else{
+      S.running = false; S.navSent = false; syncRunBtn();
+      const why = S.navEnd === 2 ? '避障报警'
+                : S.navEnd === 3 ? '磁力计掉线'
+                : S.navEnd === 4 ? '急停'
+                : S.navEnd === 5 ? '超时' : '被取消';
+      banner('导航结束：' + why + '（第 ' + (r.idx + 1) + '/' + r.legs.length + ' 段）', 'bad', 6000);
+      log('路线中断：' + why + '，看串口 [NAV]');
+    }
+    return;
+  }
+
+  /* 车端结束码（ne=）不依赖 GPS：先处理完，否则 GPS 一丢，
+     避障/急停结束也永远不显示，页面会一直卡在“导航中”。软换点/到位判断才需要新鲜定位。 */
+  if(!S.gps.fix || !S.gps.t || Date.now() - S.gps.t > 5000) return;
 
   /* v12.47：软换点。车还在走（mode=nav）时提前把下一段目标换掉，
      不在每个航点刹停；急弯提前量小、直路提前量大，避免切弯。
      旧固件（fwn<1247）没有 navnext，只能等车到点停稳再换。 */
-  if(!last && S.fwn >= 1247 && S.carMode === 'nav' &&
-     typeof S.navD === 'number' && S.navDAt && Date.now() - S.navDAt < 1500){
+  if(!last && S.fwn >= 1247 && S.carMode === 'nav' && !S.avAlarm && freshD &&
+     Date.now() - S.navDAt < 1500){
     const L = legLenAt(r, r.idx);
     const turn = legTurnAt(r, r.idx);
     const look = Math.min(Math.max(L * 0.55, 0.35), turn > 35 ? 0.60 : 1.80);
     if(S.navD < look){ advanceRoute(true); return; }
   }
 
-  const arrived = typeof S.navD === 'number' && S.navD < 0.35;
+  /* v12.48 状态有 ne=；v12.47/更老固件没有 ne，只能按旧行为从 nd/stop 推。 */
+  const hasNavEnd = S.fwn >= 1248;
+  const arrived = freshD && !S.avAlarm && S.navD < 0.35 &&
+                  (S.carMode === 'nav' || !hasNavEnd);
   const stopped = S.carMode === 'stop' && dt > 2600;
   if(!arrived && !stopped) return;
   if(arrived && r.idx < r.legs.length - 1){
@@ -2636,6 +2811,7 @@ function publish(){
     cli.publish(TOPIC_CMD, (soft ? 'navnext=' : 'nav=') + fwd.toFixed(2) + ',' + left.toFixed(2));
     S.navSent = true;
     S.navSoft = false;
+    S.navEnd = 0;
     S.navSentAt = Date.now();
     S.navGoal = {x:S.car.x, y:S.car.y};
     S.lastPubAt = Date.now();
@@ -2669,6 +2845,18 @@ const keys = ()=>({
 });
 
 addEventListener('keydown', e=>{
+  /* 在搜索框/参数输入框里打字时，WASD、空格、1/2/3、[ ] 都不能触发驾驶或模式切换；
+     Escape 仍然放行，用来关搜索结果或弹层。 */
+  const et = e.target;
+  const tag = et && et.tagName ? et.tagName.toLowerCase() : '';
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select' ||
+                 (et && et.isContentEditable) ||
+                 (et && et.closest && et.closest('#gmapResults'));
+  if(typing && e.key !== 'Escape') return;
+  /* 焦点在按钮上时，空格/回车是“按下这个按钮”，不能又被全局急停/驾驶快捷键吃掉。 */
+  const onButton = et && et.closest && et.closest('button, a, [role="button"]');
+  if(onButton && (e.code === 'Space' || e.key === 'Enter')) return;
+
   const k = e.key.toLowerCase();
   if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
     e.preventDefault(); keysDown[k]=true;
@@ -2705,6 +2893,9 @@ function setMode(m){
      现在切完必须手动点「开始」才发速度指令；连接中先补一条 stop，车立刻停。 */
   S.running = false;
   S.estop = false;                     /* 显式切模式才解除急停锁存（与固件 g_estop 一致） */
+  S.navSent = false; S.navD = null; S.navDAt = 0; S.navSoft = false;
+  S.navEnd = 0; S.avAlarm = false;
+  S.navSoftAt = 0;
   syncRunBtn();
   [...$('modeSeg').children].forEach(b=>b.classList.toggle('on', b.dataset.m===m));
   if(m==='nav'){ S.wps=[]; S.wpIdx=0; clearRoute(); }
@@ -2781,9 +2972,14 @@ cv.addEventListener('pointerup', ()=>{ dragging = false; });
 
 $('btnConn').onclick = ()=>{
   if(cli){
-    if(S.link){ cli.publish(TOPIC_CMD,'stop'); S.running = false; syncRunBtn(); }
-    setTimeout(()=>{ cli.end(true); }, 120);
-    cli=null; S.link=false; S.live=false; S.lastRx=0;
+    const wasOffline = !S.link;              /* 断线自动重连中再点一次 = 断开并立刻重连 */
+    if(S.override) endOverride(false);       /* 断开前先退接管，别留下一个还在跑的定时器 */
+    if(S.link){ cli.publish(TOPIC_CMD,'stop'); }
+    S.running = false; S.navSent = false; S.navD = null; S.navDAt = 0;
+    syncRunBtn();
+    const old = cli;
+    cli = null; S.link=false; S.live=false; S.lastRx=0;
+    setTimeout(()=>{ try{ old.end(true); }catch(_){} if(wasOffline) connect(); }, 120);
     refreshConn(); return; }
   connect();
 };
@@ -2806,8 +3002,12 @@ function beginOverride(){
   if(!cli || !S.link){ toast('车没连上，接管指令发不出去'); return; }
   S.override = true;
   S.overrideIdle = true;
+  S.overrideAt = Date.now();
+  S.overrideRetryAt = 0;
+  S.overrideRetries = 0;
   S.running = false;
   S.navSent = false; S.navSoft = false; S.navD = null; S.navDAt = 0;
+  S.navSoftAt = 0; S.navEnd = 0;
   for(const kk in keysDown) keysDown[kk] = false;   /* 接管从"没按"开始，别延续上一个按键 */
   touch.f = touch.b = touch.l = touch.r = false;
   if(S.planning){ gPlanSeq++; S.planning = false; }   /* 作废还在回来的道路规划 */
@@ -2827,6 +3027,27 @@ function beginOverride(){
 }
 function overrideTick(){
   if(!S.override || !cli || !S.link) return;
+  /* 接管握手确认：如果 0.9 s 后车端还没报 mode=remote（消息丢了/还在 nav），
+     再补一遍 stop→navstop→mode=remote。否则方向键会在车端 MODE_NAV 里被直接忽略，
+     页面看起来“接管了”，车却仍按旧航点走。 */
+  if(S.carMode !== 'remote' && S.overrideRetries < 3 &&
+     Date.now() - S.overrideAt > 900 && Date.now() - S.overrideRetryAt > 1200){
+    S.overrideRetryAt = Date.now();
+    S.overrideRetries++;
+    cli.publish(TOPIC_CMD, 'stop');
+    cli.publish(TOPIC_CMD, 'navstop');
+    cli.publish(TOPIC_CMD, 'mode=remote');
+    log('接管握手重试 ' + S.overrideRetries + '/3：车端还没进遥控模式');
+    if(S.overrideRetries >= 3){
+      banner('车端未确认「遥控」：已保持停车。检查链路后再点接管', 'bad', 0);
+    }
+  }
+  /* 握手没确认前不要发方向速度：车端若还在 MODE_NAV，vel 会被直接丢掉；
+     若在 STOP，发 vel 又可能让它动起来，状态不明时保持停车更安全。 */
+  if(S.overrideRetries >= 3 && S.carMode !== 'remote'){
+    if(!S.overrideIdle){ cli.publish(TOPIC_CMD, 'vel=0.00,0.00'); S.overrideIdle = true; }
+    return;
+  }
   const k = keys();
   if(!k.f && !k.b && !k.l && !k.r){
     /* 松手用 vel=0 停车，不要用 stop：stop 会锁急停，下一次按方向键就发不动了 */
@@ -2897,6 +3118,13 @@ $('btnStop').onclick = estop;
 
 $('btnRunTop').onclick = ()=>{
   if(S.override){ toast('手动接管中：先点「退出」或卡片「回到导航」'); return; }
+  /* 导航启动前先在 UI 层拦一次：没目标/没新鲜定位时不要只把按钮点亮，
+     车端根本不会收到 nav=，看起来像“开始了但不动”。 */
+  if(!S.running && S.mode === 'nav'){
+    if(!cli || !S.link){ toast('先连接车（地图定位来自车端 4G/GNSS）'); return; }
+    if(!S.gmapTarget && !S.wps[0]){ toast('先在地图上点一个目的地，或在画布上点一个点'); return; }
+    if(!S.gps.fix || !S.gps.t || Date.now() - S.gps.t > 8000){ toast('GPS 定位已过期：等新定位再开始'); return; }
+  }
   S.running = !S.running;
   S.estop = false;
   if(!S.running) S.navSent = false;      /* 暂停后重新开始要能再下发一次目标 */
@@ -2907,11 +3135,22 @@ $('btnRunTop').onclick = ()=>{
       if(S.mode === 'nav') cli.publish(TOPIC_CMD,'navstop');   /* 导航要显式撤航点 */
     } else if(S.mode === 'nav'){
       /* 导航：先给模式，再由 publish() 发一次航点。每次起航重新用 GPS 锚原点 */
+      if(!S.gmapTarget && !S.wps[0]){
+        S.running = false; syncRunBtn();
+        toast('先在地图上点一个目的地，或在画布上点一个点');
+        return;
+      }
+      if(!S.gps.fix || !S.gps.t || Date.now() - S.gps.t > 8000){
+        S.running = false; syncRunBtn();
+        toast('GPS 定位已过期：等新定位再开始');
+        return;
+      }
       S.navFrame = null; S.navSoft = false; S.navD = null; S.navDAt = 0;
+      S.navSoftAt = 0;
+      S.navEnd = 0; S.avAlarm = false;
       S.nx = 0; S.ny = 0; S.nxAt = 0;   /* 等新一帧 nx/ny，别拿上一程的旧位姿锚原点 */
       cli.publish(TOPIC_CMD,'mode=nav');
-      if(!S.gmapTarget && !S.wps[0]) toast('先在地图上点一个目的地，或在画布上点一个点');
-      else { S.followMap = true; paintLocBtn(); }
+      S.followMap = true; paintLocBtn();
     } else {
       sendMode();          /* 其它模式：显式重发，解除急停锁存 */
     }
