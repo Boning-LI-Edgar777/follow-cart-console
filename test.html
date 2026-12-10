@@ -240,7 +240,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
     <div class="status-cell"><span class="k">数据年龄</span><span class="v" id="age">—</span></div>
     <div class="status-cell"><span class="k">固件</span><span class="v" id="fw">—</span></div>
     <div class="status-cell"><span class="k">模式</span><span class="v" id="mode">—</span></div>
-    <div class="status-cell"><span class="k">运行</span><span class="v" id="uptime">—</span></div>
+    <div class="status-cell"><span class="k">避障</span><span class="v" id="avState">—</span></div>
   </section>
 
   <div class="data-note" id="dataNote" hidden></div>
@@ -364,7 +364,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-10c · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-10d · 只读遥测</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -393,6 +393,7 @@ const ageText = ms => {
 };
 const csNames = ['启动','AT','SIM','4G附着','清理','MQTT配置','连服务器','MQTT登录','订阅','等订阅','在线','重连'];
 const modeNames = { follow:'跟随', nav:'导航', remote:'遥控', stop:'停止' };
+const avNames = ['正常','后退','比较','转向','直行确认','报警'];
 const srcNames = ['—','NMEA','CGNSINF','CGPSINFO','CGNSSINFO'];
 const S = {
   link:'idle', linkSub:'等待连接', err:'', cli:null, connected:false,
@@ -657,6 +658,7 @@ function renderChecks(){
     if(!j.gnss.fix) out.push(['warn','GNSS 未定位','到开阔处等待；确认天线和 SIM 已就绪。']);
     else if(j.gnss.sat < 6 || (typeof j.gnss.hdop === 'number' && j.gnss.hdop > 5)) out.push(['warn','定位质量一般','卫星 ' + j.gnss.sat + ' 颗，HDOP ' + num(j.gnss.hdop,1) + '。']);
     if((typeof j.cs !== 'number') || j.cs < 10) out.push(['warn','4G 链路未在线','当前状态：' + (typeof j.cs === 'number' ? (csNames[j.cs] || j.cs) : '未上报') + '；检查 SIM/天线/信号。']);
+    if(typeof j.av === 'number' && j.av > 0) out.push(['warn','避障状态机介入：' + (avNames[j.av] || j.av),'避障会覆盖跟随速度；若频繁触发，先看超声波和阈值。']);
   }
   if(!out.length){
     out.push(j && j.__compact
@@ -702,7 +704,7 @@ function render(){
   setText('age', j ? ageText(nowMs() - S.at) : '—');
   setText('fw', j ? (j.fw || '—') : '—');
   setText('mode', j ? (modeNames[j.mode] || j.mode || '—') : '—');
-  setText('uptime', j && typeof j.up === 'number' ? Math.floor(j.up / 60) + ' min' : '—');
+  setText('avState', j && typeof j.av === 'number' ? (avNames[j.av] || ('状态 ' + j.av)) : '—');
   setText('pktCount', S.rx + ' 帧' + (S.bad ? ' · 坏帧 ' + S.bad : ''));
   const note = $('dataNote');
   if(note){
