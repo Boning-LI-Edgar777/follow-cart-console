@@ -280,41 +280,24 @@ v12.51 2026-12-10  跟随提速与顿挫修正（不改硬件）：
                       改成单一停车圈 P_band（默认 0.10 m），避免走走停停；
                    ③ 线速度平滑系数 0.35→0.55，起步不再拖半秒；
                    ④ 正式 state 仍兼容，fwn 升到 1251。
-v12.52 2026-12-10  测试遥测改到正式 broker：
-                   ① 测试构建改连 broker-cn.emqx.io，仍发正式 /state 供控制台，
-                      另把全量 JSON 发到 /test/state；
-                   ② 测试页只连一个 broker，就能同时看正式紧凑 state 和测试 JSON；
-                   ③ 其余测试字段与 v12.50 相同。
+v12.53 2026-12-10  合并正式与测试遥测（单一固件）：
+                   ① 不再分正式/测试两个构建；一个固件同时发
+                      正式 /state（给控制台）和 /test/state 全量 JSON（给测试页）；
+                   ② 仍订阅正式 /cmd，跟随/导航/遥控和测试页可同时使用；
+                   ③ 测试页不需要合并，继续用现有 test.html；
+                   ④ 正式紧凑 state 格式不变，fwn 升到 1253。
     ======================================================================== */
-#ifndef FC_TEST_BROKER
-#define FC_TEST_BROKER 0        /* 0=正式固件；编译测试固件时用 -DFC_TEST_BROKER=1 */
-#endif
 
-#if FC_TEST_BROKER
-#define FW_VER "v12.52 测试遥测"
-#else
-#define FW_VER "v12.51 平滑跟随"   // ← 只改这一处；版本号 + 这一版的要点
-#endif
+#define FW_VER "v12.53 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
-#if FC_TEST_BROKER
-/* 测试构建：和正式固件连同一个 broker-cn，正式 state 仍发 /state，
-   额外把全量 JSON 发到 /test/state。这样正式控制台还能遥控，
-   测试页同时能看超声波/MPU/磁力计/编码器/UWB/GNSS。
-   测试客户端 ID 与正式车不同，不会互相顶下线。 */
-static const char* MQTT_HOST  = "broker-cn.emqx.io";
-static const int   MQTT_PORT  = 1883;
-static const char* CLIENT_ID  = "fc-test-car-01";
-static const char* TOPIC_CMD  = "fcf65430816b/cmd";
-static const char* TOPIC_STATE= "fcf65430816b/state";
-static const char* TOPIC_TEST = "fcf65430816b/test/state";
-#else
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
 static const int   MQTT_PORT  = 1883;
 static const char* CLIENT_ID  = "fc-car-01";     // ← 必须唯一
 static const char* TOPIC_CMD  = "fcf65430816b/cmd";
 static const char* TOPIC_STATE= "fcf65430816b/state";
-#endif
+/* 全量测试 JSON 单独走这个主题；正式 state 不变，控制台不需要改。 */
+static const char* TOPIC_TEST = "fcf65430816b/test/state";
 
 /* ==================== 运动参数 ====================
    内核统一用 m/s、m/s²，只有两个地方出现归一化 -1~1：
@@ -1601,9 +1584,7 @@ static uint32_t g_hbT     = 0;
 static uint8_t  g_hbMiss  = 0;
 static bool     g_hbAck   = true;   /* 上一条 AT 是否已经回了 OK（发出去时置 false）*/
 static uint32_t g_lastPub = 0;
-#if FC_TEST_BROKER
 static uint32_t g_lastPubTest = 0;
-#endif
 static uint8_t  g_pubErr  = 0;
 static uint8_t  g_pubDbg  = 1;          /* 头几次上报打印原文，之后不打了 */
 
@@ -2060,7 +2041,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1251,av=%d,ne=%d,cog=%.0f,spd=%.2f",
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1253,av=%d,ne=%d,cog=%.0f,spd=%.2f",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
            g_fInit ? g_dEst : g_uwbD,        /* 上报融合值：车"以为"的距离 */
@@ -2076,9 +2057,8 @@ static void publishState(uint32_t now) {
   digitalWrite(PIN_LED, !digitalRead(PIN_LED));
 }
 
-/* 测试专用遥测：只在 FC_TEST_BROKER=1 的构建里编译。
-   正式固件仍走原来的紧凑 state 串，完全不受影响。 */
-#if FC_TEST_BROKER
+/* 全量测试遥测：和正式紧凑 state 同时发，测试页用。
+   正式控制台继续读 /state，不受影响。 */
 static void publishTestState(uint32_t now) {
   if (!g_ready || now - g_lastPubTest < 500) return;
   g_lastPubTest = now;
@@ -2118,7 +2098,6 @@ static void publishTestState(uint32_t now) {
   sendAt(c);
   digitalWrite(PIN_LED, !digitalRead(PIN_LED));
 }
-#endif
 
 /* 连接引擎：loop 每转一圈调一次，永不阻塞 */
 static void connTick() {
@@ -2137,12 +2116,8 @@ static void connTick() {
       g_hbAck = false;
       sendAt("AT");
     }
-#if FC_TEST_BROKER
-    publishState(now);       /* 正式控制台仍能看到状态 */
-    publishTestState(now);   /* 测试页拿全量 JSON */
-#else
-    publishState(now);
-#endif
+    publishState(now);       /* 正式控制台：紧凑 state */
+    publishTestState(now);   /* 测试页：全量 JSON */
     return;
   }
 

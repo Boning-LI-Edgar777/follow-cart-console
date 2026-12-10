@@ -355,16 +355,16 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   <details class="help">
     <summary>接入说明 / 主题与固件</summary>
     <div>
-      车端测试固件：<code>ESP32固件_v12.52_测试遥测.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      车端合并固件：<code>ESP32固件_v12.53_合并遥测.bin</code>，烧录地址 <code>0x10000</code>。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
       默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
-      测试固件也连这个 broker，只是主题换成 <code>fcf65430816b/test/state</code>，所以不用再切换公共节点。<br>
+      合并固件正常使用小车，同时把全量 JSON 发到 <code>fcf65430816b/test/state</code>，控制台和测试页可以同时开。<br>
       公共测试节点仍可用：在网址后加 <code>?broker=test</code>（仅用于旧测试固件，数据不保证）。
     </div>
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-10f · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-10h · 只读遥测</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -502,7 +502,7 @@ function ingest(raw){
       return false;
     }
     if(!S.last || !S.last.__compact){
-      log('收到正式固件紧凑状态：只含 UWB/编码器/GNSS，超声和 MPU 需测试固件', 'warn');
+      log('收到正式固件紧凑状态：只含 UWB/编码器/GNSS；烧 v12.53 合并固件才有全量 JSON', 'warn');
     }
   }
   if(j.__compact && S.jsonAt && nowMs() - S.jsonAt < 1500) return true;   /* 测试构建同时发两种，优先用全量 JSON */
@@ -512,7 +512,7 @@ function ingest(raw){
   pushHistory(S.hist.sonar, j.s[0]);
   pushHistory(S.hist.gyro, j.mpu.gz);
   if(first) log('收到第一帧遥测 · ' + (j.fw || '未知固件'), 'ok');
-  if(!j.__compact && j.fw && j.fw.indexOf('测试') < 0) log('固件不是测试版：' + j.fw, 'warn');
+  if(!j.__compact && j.fw && j.fw.indexOf('12.53') < 0 && j.fw.indexOf('测试') < 0) log('固件版本较旧：' + j.fw, 'warn');
   render();
   return true;
 }
@@ -666,7 +666,7 @@ function renderChecks(){
   }
   if(!out.length){
     out.push(j && j.__compact
-      ? ['ok','正式状态已连通','UWB/编码器/GNSS 可见；超声波、MPU 和分星座星数要烧测试固件。']
+      ? ['ok','正式状态已连通','UWB/编码器/GNSS 可见；烧 v12.53 合并固件后才有超声波、MPU 和分星座星数。']
       : ['ok','全部模块在线','当前帧没有触发阈值；可以开始做动作测试。']);
   }
   S.checks = out.slice(0, 7);
@@ -713,7 +713,7 @@ function render(){
   const note = $('dataNote');
   if(note){
     note.hidden = !(j && j.__compact);
-    if(j && j.__compact) note.textContent = '当前收到正式固件紧凑状态：UWB / 编码器 / GNSS 可用；超声波、MPU 和分星座星数需要烧测试固件。';
+    if(j && j.__compact) note.textContent = '当前只收到正式紧凑状态：UWB / 编码器 / GNSS 可用；烧 v12.53 合并固件并确认 JSON 发布后，才会出现超声波、MPU 和分星座星数。';
   }
   renderSonar(); renderMpu(); renderMag(); renderEnc(); renderUwb(); renderGnss(); renderChecks();
   if(j){ $('raw').textContent = JSON.stringify(j, null, 2); }
