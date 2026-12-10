@@ -937,8 +937,6 @@ footer kbd{
           <input type="range" id="p8" min="0" max="30" step="0.5" value="3.4"></div>
         <div class="prow"><div class="lbl"><span>UWB 视场</span><b><span id="p9v">360</span> °</b></div>
           <input type="range" id="p9" min="40" max="360" step="10" value="360"></div>
-        <div class="prow"><div class="lbl"><span>真车速度系数</span><b id="p10v">0.60</b></div>
-          <input type="range" id="p10" min="0.1" max="1" step="0.05" value="0.6"></div>
         <div style="display:flex;gap:7px;margin-top:12px">
           <button class="btn" id="btnReset" style="flex:1;height:28px;font-size:11.5px">重置场景</button>
         </div>
@@ -958,7 +956,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-10m · fw v12.54</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-10n · fw v12.55</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -974,7 +972,7 @@ const PREFIX    = 'web-';
 
 /* 车辆与控制器参数（与固件一致） */
 const CAR = { B:0.32, L:0.45, W:0.35, VMAX:0.321, TAU:0.12, DEAD:0.04 };
-const P = { dSet:1.5, kpD:1.30, kpTh:0.55, vMax:0.22, wMax:0.9, dbD:0.18, dbA:6, fov:360, noise:3.4, hilScale:0.6, hgt:0.5,
+const P = { dSet:1.5, kpD:1.30, kpTh:0.55, vMax:0.22, wMax:0.9, dbD:0.18, dbA:6, fov:360, noise:3.4, hgt:0.5,
             avTrig:0.30, avRel:0.40, avRev:0.10, avSide:0.15, avSteer:0.30, turnR:0.25, band:0.10, cap:0.321 };
 
 const S = {
@@ -2827,10 +2825,11 @@ function publish(){
      松手停车由运行中的本窗口发 0 完成；暂停/急停/刚连接仍显式发 stop；
      车端 1.5s/3s 无指令看门狗兜底。 */
   if(!S.running){ return; }
-  const k = P.hilScale;
-  const l = (Math.max(-1,Math.min(1,S.cmdL))*k).toFixed(2);
-  const r = (Math.max(-1,Math.min(1,S.cmdR))*k).toFixed(2);
-  cli.publish(TOPIC_CMD, l+','+r);
+  /* v12.55：直接发 m/s，不再乘“真车速度系数”。设定 0.22 就是车端目标 0.22，
+     闭环再自己追；以前乘 0.6 会让目标只剩 0.13，页面和设定对不上。 */
+  const vl = Math.max(-1, Math.min(1, S.cmdL)) * CAR.VMAX;
+  const vr = Math.max(-1, Math.min(1, S.cmdR)) * CAR.VMAX;
+  cli.publish(TOPIC_CMD, 'vel=' + vl.toFixed(2) + ',' + vr.toFixed(2));
   S.lastPubAt = Date.now();
 }
 
@@ -3231,7 +3230,6 @@ const PARAM_MAP = [
   ['p7','p7v', v=>{ P.dbA=v; },        v=>v.toFixed(0)],
   ['p8','p8v', v=>{ P.noise=v; },      v=>v.toFixed(1)],
   ['p9','p9v', v=>{ P.fov=v; },        v=>v.toFixed(0)],
-  ['p10','p10v', v=>{ P.hilScale=v; }, v=>v.toFixed(2)],
   ['p11','p11v', v=>{ P.hgt=v; },      v=>v.toFixed(2)],
   ['p12','p12v', v=>{ P.avTrig=v; },   v=>v.toFixed(2)],
   ['p13','p13v', v=>{ P.avRel=v; },    v=>v.toFixed(2)],

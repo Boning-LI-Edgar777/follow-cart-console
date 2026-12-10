@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.54 合并遥测：正式 + 测试参数同一固件，紧凑状态含 MPU）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.55 合并遥测：正式 + 测试参数同一固件，紧凑状态含 MPU/目标速度/超声波）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -284,9 +284,14 @@ v12.54 2026-12-10  紧凑 state 补 MPU（串口正常但测试页看不到）�
                    ① 正式 /state 末尾追加 mok/gz/gb；控制台忽略未知字段，不受影响；
                    ② 测试页即使只收到紧凑 state，也能显示 MPU 陀螺和零偏；
                    ③ 超声波仍走 /test/state 全量 JSON，不塞进紧凑串。
+v12.55 2026-12-10  网页目标速度与设定一致（设定 0.22，页面目标却是 0.05）：
+                   ① 紧凑 state 增加 vtl/vtr（最终目标 m/s，已完成限速/避障夹取）；
+                   ② 紧凑 state 增加 s0/s1/s2/sk（三路超声波与有效位），JSON 没到也能看；
+                   ③ 控制台发 vel=m/s，去掉“真车速度系数”对实车的 0.6 缩放；
+                   ④ 测试页目标列优先用 vtl/vtr，不再用 l×vm 估算；fwn 升到 1255。
     ======================================================================== */
 
-#define FW_VER "v12.54 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.55 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
@@ -2035,12 +2040,15 @@ static void publishState(uint32_t now) {
   if (!g_ready || now - g_lastPub < 350) return;
   g_lastPub = now;
 
-  char msg[420];      /* v12.54 追加 MPU，留足余量 */
+  char msg[460];      /* v12.55 追加目标速度与超声波，留足余量 */
+  float cmdL = constrain(g_tgtL * MAX_SPEED_MPS, -P_vCap, P_vCap);
+  float cmdR = constrain(g_tgtR * MAX_SPEED_MPS, -P_vCap, P_vCap);
+  int  sk   = (g_sOk[0] ? 1 : 0) | (g_sOk[1] ? 2 : 0) | (g_sOk[2] ? 4 : 0);
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1254,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
-           "mok=%d,gz=%.3f,gb=%.3f",
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1255,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
            g_fInit ? g_dEst : g_uwbD,        /* 上报融合值：车"以为"的距离 */
@@ -2050,7 +2058,8 @@ static void publishState(uint32_t now) {
            g_magHd, (g_magOk && g_magSgn != 0) ? 1 : 0, g_posX, g_posY, g_navD,
            g_gpsLat, g_gpsLon, g_gpsFix ? 1 : 0, (int)g_gpsSat,
            (int)avStateCode(), (int)g_navEnd, g_gpsCog, g_gpsSpd,
-           g_mpuOk ? 1 : 0, g_gyroZ, g_gyroBias);
+           g_mpuOk ? 1 : 0, g_gyroZ, g_gyroBias,
+           cmdL, cmdR, g_sonar[0], g_sonar[1], g_sonar[2], sk);
   String c = String("AT+MPUB=\"") + TOPIC_STATE + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[PUB] %s\n", c.c_str()); }
   sendAt(c);

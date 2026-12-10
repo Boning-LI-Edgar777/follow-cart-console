@@ -355,7 +355,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   <details class="help">
     <summary>接入说明 / 主题与固件</summary>
     <div>
-      车端合并固件：<code>ESP32固件_v12.54_合并遥测.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      车端合并固件：<code>ESP32固件_v12.55_合并遥测.bin</code>，烧录地址 <code>0x10000</code>。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
       默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
       合并固件正常使用小车，同时把全量 JSON 发到 <code>fcf65430816b/test/state</code>，控制台和测试页可以同时开。<br>
@@ -364,7 +364,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-10k · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-10m · 只读遥测</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -473,13 +473,19 @@ function parseCompact(raw){
   const uOk = n('uwb') !== 0;
   const fwn = n('fwn', 1249);
   const hasMpu = has('mok');
+  const hasTgt = has('vtl');
+  const hasSonar = has('s0');
+  const sk = n('sk');
   return {
     __compact:true,
     t:0, up:null, fw:'v' + (fwn / 100).toFixed(2), mode:kv.mode || 'stop', cs:10,
-    s:[9,9,9], ok:[0,0,0], sa:0,
+    s:[hasSonar ? n('s0', 9) : 9, hasSonar ? n('s1', 9) : 9, hasSonar ? n('s2', 9) : 9],
+    ok:[hasSonar ? (sk & 1) : 0, hasSonar ? ((sk >> 1) & 1) : 0, hasSonar ? ((sk >> 2) & 1) : 0],
+    sonarNa:!hasSonar, sa:0,
     mpu:{ok:hasMpu ? n('mok') : 0, gz:n('gz'), bias:n('gb'), __na:!hasMpu},
     mag:{ok:n('mg') ? 1 : 0, hd:n('hd'), raw:0, b:null, sgn:1, zero:0},
-    enc:{l:n('vl'), r:n('vr'), tl:n('l') * vm, tr:n('r') * vm,
+    enc:{l:n('vl'), r:n('vr'), tl:hasTgt ? n('vtl') : n('l') * vm,
+         tr:hasTgt ? n('vtr') : n('r') * vm,
          d:[n('ul'),n('ur')], odo:[0,0], s:n('od')},
     uwb:{ok:uOk ? 1 : 0, d:n('d'), a:n('a'), f:0, g:0, b:0, age:null,
          fd:n('d'), fa:n('a')},
@@ -503,7 +509,7 @@ function ingest(raw){
       return false;
     }
     if(!S.last || !S.last.__compact){
-      log('收到正式固件紧凑状态：v12.54 起含 MPU；全量超声波仍需 JSON', 'warn');
+      log('收到正式固件紧凑状态：v12.55 起含 MPU/目标速度/超声波', 'warn');
     }
   }
   if(j.__compact && S.jsonAt && nowMs() - S.jsonAt < 1500) return true;   /* 测试构建同时发两种，优先用全量 JSON */
@@ -513,7 +519,7 @@ function ingest(raw){
   pushHistory(S.hist.sonar, j.s[0]);
   pushHistory(S.hist.gyro, j.mpu.gz);
   if(first) log('收到第一帧遥测 · ' + (j.fw || '未知固件'), 'ok');
-  if(!j.__compact && j.fw && j.fw.indexOf('12.54') < 0 && j.fw.indexOf('测试') < 0) log('固件版本较旧：' + j.fw, 'warn');
+  if(!j.__compact && j.fw && j.fw.indexOf('12.55') < 0 && j.fw.indexOf('测试') < 0) log('固件版本较旧：' + j.fw, 'warn');
   render();
   return true;
 }
@@ -525,7 +531,7 @@ function sonarClass(ok, d){
 }
 function renderSonar(){
   const j = S.last;
-  if(j && j.__compact){
+  if(j && j.__compact && j.sonarNa){
     document.querySelectorAll('.sonar-row[data-sonar]').forEach(row => {
       row.className = 'sonar-row';
       row.querySelector('i').style.width = '0%';
@@ -551,7 +557,7 @@ function renderSonar(){
   const ok = j.ok && j.ok.some(Boolean);
   const near = j.ok && j.ok.some((v,i)=>v && j.s[i] < 0.30);
   setPill('sonarPill', ok ? (near ? '近距' : '有效') : '无回波', ok ? (near ? 'warn' : 'ok') : 'bad');
-  setText('sonarAge', '更新 ' + ageText(j.sa));
+  setText('sonarAge', j.__compact ? '正式状态' : '更新 ' + ageText(j.sa));
 }
 function renderMpu(){
   const j = S.last, m = j && j.mpu;
@@ -646,7 +652,7 @@ function renderChecks(){
   else {
     if(nowMs() - S.at > 3000) out.push(['bad','遥测中断','最后一帧已超过 3 秒；检查 4G、broker 和主题。']);
     if(!j.__compact){
-      if(j.ok && j.ok.some(v=>!v)) out.push(['warn','超声波有通道无效','检查对应 ECHO 接线、供电和前方遮挡。']);
+      if(!j.sonarNa && j.ok && j.ok.some(v=>!v)) out.push(['warn','超声波有通道无效','检查对应 ECHO 接线、供电和前方遮挡。']);
       if(j.ok && j.ok[0] && j.s[0] < 0.30) out.push(['warn','前方距离偏近','当前前方 ' + j.s[0].toFixed(2) + ' m，注意避障阈值。']);
     }
     if(!j.mpu.__na){
@@ -670,8 +676,10 @@ function renderChecks(){
   if(!out.length){
     out.push(j && j.__compact
       ? ['ok','正式状态已连通', j.mpu.__na
-          ? 'UWB/编码器/GNSS 可见；MPU、超声波和分星座星数需要全量 JSON。'
-          : 'MPU/UWB/编码器/GNSS 可见；超声波和分星座星数需要全量 JSON。']
+          ? '旧紧凑状态：UWB/编码器/GNSS 可见；MPU、超声波和分星座星数需要全量 JSON。'
+          : j.sonarNa
+            ? 'MPU/目标速度可见；超声波和分星座星数需要全量 JSON。'
+            : 'MPU/超声波/目标速度可见；只有分星座星数需要全量 JSON。']
       : ['ok','全部模块在线','当前帧没有触发阈值；可以开始做动作测试。']);
   }
   S.checks = out.slice(0, 7);
@@ -719,8 +727,10 @@ function render(){
   if(note){
     note.hidden = !(j && j.__compact);
     if(j && j.__compact) note.textContent = j.mpu.__na
-      ? '当前只收到正式紧凑状态：UWB / 编码器 / GNSS 可用；烧 v12.54 合并固件后才有 MPU 和全量 JSON。'
-      : '当前收到紧凑状态：MPU / UWB / 编码器 / GNSS 可用；超声波和分星座星数仍需要全量 JSON。';
+      ? '当前只收到旧紧凑状态：UWB / 编码器 / GNSS 可用；烧 v12.55 合并固件后才有 MPU、目标速度和超声波。'
+      : j.sonarNa
+        ? '当前收到 v12.54 紧凑状态：MPU 可用；烧 v12.55 后超声波和目标速度也会直接进来。'
+        : '当前收到 v12.55 紧凑状态：MPU / 超声波 / 目标速度都可用；只有分星座星数需要全量 JSON。';
   }
   renderSonar(); renderMpu(); renderMag(); renderEnc(); renderUwb(); renderGnss(); renderChecks();
   if(j){ $('raw').textContent = JSON.stringify(j, null, 2); }
