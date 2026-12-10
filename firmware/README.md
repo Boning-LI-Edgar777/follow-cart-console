@@ -6,7 +6,7 @@
 
 | 构建 | 版本号 | MQTT broker | 主题 | 用途 |
 |---|---|---|---|---|
-| 正式 | `v12.49 审查修正2` | `broker-cn.emqx.io:1883` | `fcf65430816b/state` | 正常跟随/导航/遥控 |
+| 正式 | `v12.49 审查修正3` | `broker-cn.emqx.io:1883` | `fcf65430816b/state` | 正常跟随/导航/遥控 |
 | 测试遥测 | `v12.50 测试遥测` | `broker.emqx.io:1883` | `fcf65430816b/test/state` | 只做远程模块测试，不接正式控制 |
 
 测试构建通过宏 `FC_TEST_BROKER=1` 打开，正式构建保持默认 `0`。测试构建每 500 ms 发一帧 JSON，正式构建仍发原来的紧凑 state 串。
@@ -32,9 +32,11 @@ arduino-cli compile --fqbn esp32:esp32:esp32 \
   ./esp32_4g_car
 ```
 
+> 编译注意：`#endif` 同一行后面不能再写语句。`#endif  if (...)` 会让 `if` 被预处理器当成多余 token 丢掉，v12.49 审查修正3 已把这个 `publishState()` 的 350ms 限速判断移回下一行。
+
 本仓库的 `build/` 已放入两份编译好的 bin：
 
-- `ESP32固件_v12.49_审查修正2.bin`：正式固件
+- `ESP32固件_v12.49_审查修正3.bin`：正式固件
 - `ESP32固件_v12.50_测试遥测.bin`：测试固件
 
 ## 烧录

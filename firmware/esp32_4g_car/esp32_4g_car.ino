@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（正式 v12.49；测试构建 v12.50 测试遥测，每次改动都要改它 + 版本登记表）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（正式 v12.49 审查修正3；测试构建 v12.50 测试遥测，每次改动都要改它 + 版本登记表）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -271,6 +271,9 @@ v12.50 2026-12-10  测试遥测构建（FC_TEST_BROKER=1，不改正式固件/�
                    ④ 非 CGNSSINFO 来源定位时清掉旧的分星座星数，避免网页显示上一轮旧值；
                       +CGNSINF 的 2D/3D 模式继续保留；
                    ⑤ 正式 state 串格式不变，正式功能不受测试构建影响。
+v12.49 审查修正3 2026-12-10  修正 #endif 同行 if 被预处理器吞掉：
+                   ① publishState 的 g_ready/350ms 限速恢复，正式构建不再每 loop 发 state；
+                   ② 编译警告 -Wendif-labels 清零，正式/测试构建都复验通过。
     ======================================================================== */
 #ifndef FC_TEST_BROKER
 #define FC_TEST_BROKER 0        /* 0=正式固件；编译测试固件时用 -DFC_TEST_BROKER=1 */
@@ -279,7 +282,7 @@ v12.50 2026-12-10  测试遥测构建（FC_TEST_BROKER=1，不改正式固件/�
 #if FC_TEST_BROKER
 #define FW_VER "v12.50 测试遥测"
 #else
-#define FW_VER "v12.49 审查修正2"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.49 审查修正3"   // ← 只改这一处；版本号 + 这一版的要点
 #endif
 
 // 要改的地方
@@ -2032,7 +2035,8 @@ static void publishState(uint32_t now) {
 #if !PUB_STATE
   (void)now;
   return;
-#endif  if (!g_ready || now - g_lastPub < 350) return;
+#endif
+  if (!g_ready || now - g_lastPub < 350) return;
   g_lastPub = now;
 
   char msg[320];      /* v12.46 加 la/lo/fx/sat（GPS），再留余量 */
