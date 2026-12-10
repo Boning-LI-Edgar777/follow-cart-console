@@ -909,7 +909,7 @@ footer kbd{
   <span id="footTip">拖绿点设目标</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-10c · fw v12.46</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-10d · fw v12.47</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -940,7 +940,9 @@ const S = {
   fD:undefined, fA:undefined,
   cmdL:0, cmdR:0, mag:0,
   /* v12.44 车端磁力计 + 固件导航 */
-  hd:null, magOk:0, nx:0, ny:0, navD:null, navSent:false, navGoal:null, navSentAt:0,
+  hd:null, magOk:0, nx:0, ny:0, nxAt:0, navD:null, navDAt:0, navSent:false, navGoal:null, navSentAt:0,
+  /* v12.47 固件连续航点：fwn>=1247 才用 5m + navnext；旧固件退回 10m */
+  fwn:0, navFrame:null, navSoft:false,
   /* v12.46 4G 多模定位 + 高德地图 */
   gps:{lat:0, lon:0, fix:0, sat:0, cog:0}, gmapTarget:null,
   route:null, routeMode:'line',
@@ -1471,7 +1473,7 @@ function paintCard(){
       $('gmapRouteTxt').textContent = '第 ' + (r.idx + 1) + '/' + r.legs.length + ' 段'
         + (d ? ' · 本段 ' + d.dist.toFixed(1) + ' m' : '')
         + ' · 剩 ' + routeRemain().toFixed(0) + ' m';
-      $('rcProg').style.width = Math.round((r.idx + (d ? Math.max(0, 1 - d.dist / Math.max(LEG_M, 0.1)) : 0)) / r.legs.length * 100) + '%';
+      $('rcProg').style.width = Math.round((r.idx + (d ? Math.max(0, 1 - d.dist / Math.max(legStep(), 0.1)) : 0)) / r.legs.length * 100) + '%';
     }else{
       const eta = r.dist / 0.16;
       const mins = eta > 60 ? (eta / 60).toFixed(1) + ' 分钟' : Math.ceil(eta) + ' 秒';
@@ -1708,7 +1710,10 @@ function placeTarget(t, name){
 }
 
 /* ---------- 路线：直线 / 步行 / 驾车，都拆成"一段一段" ---------- */
-const LEG_M = 10;            /* 每段目标间隔（米）：太短会被 GPS 噪声带偏，太长会切弯 */
+/* v12.47：固件支持 navnext 软换点才敢用 5m 密航点；
+   旧固件仍是 10m（车端每段会停车，太密反而每 5m 一停）。 */
+const LEG_M_FINE = 5, LEG_M_COARSE = 10;
+function legStep(){ return S.fwn >= 1247 ? LEG_M_FINE : LEG_M_COARSE; }
 function metersBetween(a, b){
   const dN = (b.lat - a.lat) * 111320.0;
   const dE = (b.lng - a.lng) * 111320.0 * Math.cos((a.lat + b.lat) / 2 * D2R);
@@ -1719,6 +1724,26 @@ function carGcj(){
   if(!g.fix) return null;
   const p = wgs2gcj(g.lat, g.lon);
   return { lng: p[0], lat: p[1] };
+}
+
+/* v12.47：用固件里程计位姿 nx/ny（东/北，米）推算车在地图坐标里的位置。
+   目的：连续换点时不再拿"带 2~5m 噪声的 GPS"算下一段，而是用短距离很稳的
+   里程计 + 磁航向；GPS 只在每次起航时当一次原点。 */
+function navFrameEnsure(){
+  if(S.navFrame) return true;
+  if(typeof S.nx !== 'number' || typeof S.ny !== 'number' || !isFinite(S.nx) || !isFinite(S.ny)) return false;
+  if(!S.nxAt || Date.now() - S.nxAt > 1500) return false;
+  const g = carGcj(); if(!g) return false;
+  const c = Math.cos(g.lat * D2R);
+  S.navFrame = { lng: g.lng - S.nx / (111320.0 * c),
+                 lat: g.lat - S.ny / 111320.0, at: Date.now() };
+  return true;
+}
+function carNavGcj(){
+  const f = S.navFrame;
+  if(!f || typeof S.nx !== 'number' || typeof S.ny !== 'number' || !isFinite(S.nx) || !isFinite(S.ny)) return carGcj();
+  const c = Math.cos(f.lat * D2R);
+  return { lng: f.lng + S.nx / (111320.0 * c), lat: f.lat + S.ny / 111320.0 };
 }
 function subdivide(a, b, step){
   const total = metersBetween(a, b);
@@ -1775,7 +1800,7 @@ function buildRoute(dest){
 
   if(S.routeMode === 'line' || !gMap){
     setRoute(S.routeMode === 'line' ? '直线' : '直线（地图未就绪）',
-             [o, dest], subdivide(o, dest, 12));
+             [o, dest], subdivide(o, dest, legStep()));
     return;
   }
 
@@ -1795,7 +1820,7 @@ function buildRoute(dest){
     S.planning = false;
     if(gPreview) gPreview.hide();
     banner('没规划出道路（' + why + '），先按直线走', 'warn', 4200);
-    setRoute('直线（兜底）', [o, dest], subdivide(o, dest, 12));
+    setRoute('直线（兜底）', [o, dest], subdivide(o, dest, legStep()));
   };
   const timer = setTimeout(()=>fallback('超时'), 8000);
   planByRoad(S.routeMode, o, dest, (err, pts) => {
@@ -1806,7 +1831,7 @@ function buildRoute(dest){
     S.planning = false;
     if(gPreview) gPreview.hide();
     bannerOff();
-    const legs = legsFromPath(pts, LEG_M);
+    const legs = legsFromPath(pts, legStep());
     setRoute(S.routeMode === 'walk' ? '步行路线' : '驾车路线', pts, legs);
   });
 }
@@ -1815,6 +1840,8 @@ function setRoute(kind, pts, legs){
   S.route = { kind, pts, legs, idx: 0, dist: pathLen(pts), drawn: false };
   S.navSent = false;
   S.navD = null;
+  S.navSoft = false;
+  S.navFrame = null;          /* 新路线用一次新 GPS 原点，再靠 nx/ny 连续推 */
   if(gTgtMk) gTgtMk.show();
   if(gTgtMk && S.gmapTarget) gTgtMk.setPosition([S.gmapTarget.lng, S.gmapTarget.lat]);
   drawRoute();
@@ -1854,7 +1881,7 @@ function clearRoute(){
   gPlanSeq++;                    /* 让还在路上的规划结果作废 */
   const was = !!S.route || S.planning;
   S.route = null; S.gmapTarget = null; S.navSent = false; S.navD = null;
-  S.planning = false; S.placeName = '';
+  S.planning = false; S.placeName = ''; S.navSoft = false; S.navFrame = null;
   if(gRouteLine) gRouteLine.hide();
   if(gRouteCase) gRouteCase.hide();
   if(gPreview) gPreview.hide();
@@ -1893,12 +1920,15 @@ function planByRoad(kind, o, dest, cb){
 /* GCJ 目标 → 车体系「前/左」，米。航向优先磁力计，其次 GPS 航迹角。
    注意：车上报的是 WGS-84，地图/目标都是 GCJ-02，先把车也转成 GCJ 再作差，
    否则那 400~500 m 的坐标系偏移会被当成"目标在几百米外"。 */
-function targetToCar(t){
+function targetToCar(t, car){
   const g = S.gps;
-  if(!g.fix || !t) return null;
-  const c = wgs2gcj(g.lat, g.lon);
-  const dN = (t.lat - c[1]) * 111320.0;
-  const dE = (t.lng - c[0]) * 111320.0 * Math.cos(c[1] * D2R);
+  if(!t) return null;
+  const c = car || (g.fix ? wgs2gcj(g.lat, g.lon) : null);
+  if(!c) return null;
+  const cLat = Array.isArray(c) ? c[1] : c.lat;
+  const cLng = Array.isArray(c) ? c[0] : c.lng;
+  const dN = (t.lat - cLat) * 111320.0;
+  const dE = (t.lng - cLng) * 111320.0 * Math.cos(cLat * D2R);
   const h  = (typeof S.hd === 'number' && S.magOk) ? S.hd : (g.cog || 0);
   const hr = h * D2R;
   return {
@@ -2378,8 +2408,9 @@ function onStateText(txt){
     }
     /* v12.44：磁航向 / 固件导航位姿 */
     if(typeof j.hd === 'number' && !isNaN(j.hd)){ S.hd = j.hd; S.magOk = (j.mg|0); }
-    if(typeof j.nx === 'number'){ S.nx = j.nx; S.ny = j.ny || 0; }
-    if(typeof j.nd === 'number'){ S.navD = j.nd; }
+    if(typeof j.nx === 'number' && isFinite(j.nx)){ S.nx = j.nx; S.ny = (isFinite(j.ny) ? j.ny : 0); S.nxAt = Date.now(); }
+    if(typeof j.nd === 'number' && isFinite(j.nd)){ S.navD = j.nd; S.navDAt = Date.now(); }
+    if(typeof j.fwn === 'number' && isFinite(j.fwn)){ S.fwn = j.fwn; }
     /* v12.46：GNSS（WGS-84） */
     if(typeof j.la === 'number' && typeof j.lo === 'number'){
       const fx = (j.fx|0) === 1;
@@ -2433,14 +2464,29 @@ function sendCfg(){
 }
 
 /* ---------- 多段路线推进：到一段就换下一段 ---------- */
-function advanceRoute(){
+function legLenAt(r, i){
+  const a = (i === 0) ? (r.pts && r.pts[0]) : r.legs[i - 1];
+  const b = r.legs[i];
+  return (a && b) ? metersBetween(a, b) : 0;
+}
+/* 当前航点处的转角（度）：0 直线，越大越接近直角/掉头 */
+function legTurnAt(r, i){
+  const a = (i === 0) ? (r.pts && r.pts[0]) : r.legs[i - 1];
+  const b = r.legs[i], c = r.legs[i + 1];
+  if(!a || !b || !c) return 0;
+  const b1 = Math.atan2((b.lng - a.lng) * Math.cos(a.lat * D2R), b.lat - a.lat) * R2D;
+  const b2 = Math.atan2((c.lng - b.lng) * Math.cos(b.lat * D2R), c.lat - b.lat) * R2D;
+  return Math.abs(wrap180(b2 - b1));
+}
+function advanceRoute(soft){
   const r = S.route; if(!r) return;
   if(r.idx < r.legs.length - 1){
     r.idx++;
     S.navSent = false;          /* 下一拍 publish() 立刻发新的一段 */
-    S.navD = null;
+    S.navD = null; S.navDAt = 0;
+    S.navSoft = !!soft;
     S.navSentAt = Date.now();
-    log('路线 → 第 ' + (r.idx + 1) + '/' + r.legs.length + ' 段');
+    log('路线 → 第 ' + (r.idx + 1) + '/' + r.legs.length + ' 段' + (soft ? '（软换点，不停车）' : ''));
     mapTick(true);
   } else {
     finishRoute('到位');
@@ -2462,11 +2508,24 @@ function routeTick(){
   if(!S.gps.fix || !S.gps.t || Date.now() - S.gps.t > 5000) return;   /* GPS 丢了就别瞎推进 */
   const dt = Date.now() - S.navSentAt;
   if(dt < 700) return;                       /* 刚发出去，等车先动 */
+  const last = r.idx >= r.legs.length - 1;
+
+  /* v12.47：软换点。车还在走（mode=nav）时提前把下一段目标换掉，
+     不在每个航点刹停；急弯提前量小、直路提前量大，避免切弯。
+     旧固件（fwn<1247）没有 navnext，只能等车到点停稳再换。 */
+  if(!last && S.fwn >= 1247 && S.carMode === 'nav' &&
+     typeof S.navD === 'number' && S.navDAt && Date.now() - S.navDAt < 1500){
+    const L = legLenAt(r, r.idx);
+    const turn = legTurnAt(r, r.idx);
+    const look = Math.min(Math.max(L * 0.55, 0.35), turn > 35 ? 0.60 : 1.80);
+    if(S.navD < look){ advanceRoute(true); return; }
+  }
+
   const arrived = typeof S.navD === 'number' && S.navD < 0.35;
   const stopped = S.carMode === 'stop' && dt > 2600;
   if(!arrived && !stopped) return;
   if(arrived && r.idx < r.legs.length - 1){
-    advanceRoute();
+    advanceRoute(false);
   } else if(arrived){
     finishRoute('到位');
   } else {
@@ -2494,16 +2553,17 @@ function publish(){
        没有 route 就只有地图上那一个目标 / 画布航点。 */
     if(!S.running || S.navSent) return;
     if(S.planning) return;                 /* 路线还在算：别拿旧的单点目标去发 */
+    navFrameEnsure();                      /* 起航时用 GPS 锚一次，后面靠 nx/ny 连续推 */
     let fwd, left, src;
     if(S.route && S.route.legs.length){
       if(!S.gps.fix) return;
       const leg = S.route.legs[S.route.idx];
-      const d = targetToCar(leg);
+      const d = targetToCar(leg, carNavGcj());
       if(!d) return;
       fwd = d.fwd; left = d.left;
       src = '路线第 ' + (S.route.idx + 1) + '/' + S.route.legs.length + ' 段';
     } else if(S.gmapTarget && S.gps.fix){
-      const d = targetToCar(S.gmapTarget);
+      const d = targetToCar(S.gmapTarget, carNavGcj());
       if(!d) return;
       fwd = d.fwd; left = d.left; src = '地图';
       if(d.dist > 20){
@@ -2523,12 +2583,14 @@ function publish(){
     } else {
       return;
     }
-    cli.publish(TOPIC_CMD, 'nav='+fwd.toFixed(2)+','+left.toFixed(2));
+    const soft = S.navSoft && S.fwn >= 1247;
+    cli.publish(TOPIC_CMD, (soft ? 'navnext=' : 'nav=') + fwd.toFixed(2) + ',' + left.toFixed(2));
     S.navSent = true;
+    S.navSoft = false;
     S.navSentAt = Date.now();
     S.navGoal = {x:S.car.x, y:S.car.y};
     S.lastPubAt = Date.now();
-    log('导航下发（'+src+'）：前 '+fwd.toFixed(2)+' m、左 '+left.toFixed(2)+' m（车端闭环）');
+    log('导航下发（'+src+'，'+(soft ? '软换点' : '起航')+'）：前 '+fwd.toFixed(2)+' m、左 '+left.toFixed(2)+' m（车端闭环）');
     return;
   }
   const now = performance.now();
@@ -2704,7 +2766,9 @@ $('btnRunTop').onclick = ()=>{
       cli.publish(TOPIC_CMD,'stop');
       if(S.mode === 'nav') cli.publish(TOPIC_CMD,'navstop');   /* 导航要显式撤航点 */
     } else if(S.mode === 'nav'){
-      /* 导航：先给模式，再由 publish() 发一次航点 */
+      /* 导航：先给模式，再由 publish() 发一次航点。每次起航重新用 GPS 锚原点 */
+      S.navFrame = null; S.navSoft = false; S.navD = null; S.navDAt = 0;
+      S.nx = 0; S.ny = 0; S.nxAt = 0;   /* 等新一帧 nx/ny，别拿上一程的旧位姿锚原点 */
       cli.publish(TOPIC_CMD,'mode=nav');
       if(!S.gmapTarget && !S.wps[0]) toast('先在地图上点一个目的地，或在画布上点一个点');
       else { S.followMap = true; paintLocBtn(); }
