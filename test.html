@@ -364,7 +364,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-10e · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-10f · 只读遥测</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -397,7 +397,7 @@ const avNames = ['正常','后退','比较','转向','直行确认','报警'];
 const srcNames = ['—','NMEA','CGNSINF','CGPSINFO','CGNSSINFO'];
 const S = {
   link:'idle', linkSub:'等待连接', err:'', cli:null, connected:false,
-  last:null, at:0, rx:0, bad:0, logs:[], checks:[],
+  last:null, at:0, jsonAt:0, rx:0, bad:0, logs:[], checks:[],
   hist:{sonar:[],gyro:[]}
 };
 
@@ -505,6 +505,8 @@ function ingest(raw){
       log('收到正式固件紧凑状态：只含 UWB/编码器/GNSS，超声和 MPU 需测试固件', 'warn');
     }
   }
+  if(j.__compact && S.jsonAt && nowMs() - S.jsonAt < 1500) return true;   /* 测试构建同时发两种，优先用全量 JSON */
+  if(!j.__compact) S.jsonAt = nowMs();
   const first = !S.last;
   S.last = j; S.at = nowMs(); S.rx++;
   pushHistory(S.hist.sonar, j.s[0]);

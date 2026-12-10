@@ -281,7 +281,8 @@ v12.51 2026-12-10  跟随提速与顿挫修正（不改硬件）：
                    ③ 线速度平滑系数 0.35→0.55，起步不再拖半秒；
                    ④ 正式 state 仍兼容，fwn 升到 1251。
 v12.52 2026-12-10  测试遥测改到正式 broker：
-                   ① 测试构建改连 broker-cn.emqx.io，主题仍 fcf65430816b/test/state；
+                   ① 测试构建改连 broker-cn.emqx.io，仍发正式 /state 供控制台，
+                      另把全量 JSON 发到 /test/state；
                    ② 测试页只连一个 broker，就能同时看正式紧凑 state 和测试 JSON；
                    ③ 其余测试字段与 v12.50 相同。
     ======================================================================== */
@@ -297,13 +298,16 @@ v12.52 2026-12-10  测试遥测改到正式 broker：
 
 // 要改的地方
 #if FC_TEST_BROKER
-/* 测试构建：和正式固件连同一个 broker-cn，只换主题，避免车端要在两个节点间切换。
-   测试客户端 ID 与正式车不同，不会互相顶下线；测试 JSON 只走 /test/state。 */
+/* 测试构建：和正式固件连同一个 broker-cn，正式 state 仍发 /state，
+   额外把全量 JSON 发到 /test/state。这样正式控制台还能遥控，
+   测试页同时能看超声波/MPU/磁力计/编码器/UWB/GNSS。
+   测试客户端 ID 与正式车不同，不会互相顶下线。 */
 static const char* MQTT_HOST  = "broker-cn.emqx.io";
 static const int   MQTT_PORT  = 1883;
 static const char* CLIENT_ID  = "fc-test-car-01";
-static const char* TOPIC_CMD  = "fcf65430816b/test/cmd";
-static const char* TOPIC_STATE= "fcf65430816b/test/state";
+static const char* TOPIC_CMD  = "fcf65430816b/cmd";
+static const char* TOPIC_STATE= "fcf65430816b/state";
+static const char* TOPIC_TEST = "fcf65430816b/test/state";
 #else
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
 static const int   MQTT_PORT  = 1883;
@@ -1597,6 +1601,9 @@ static uint32_t g_hbT     = 0;
 static uint8_t  g_hbMiss  = 0;
 static bool     g_hbAck   = true;   /* 上一条 AT 是否已经回了 OK（发出去时置 false）*/
 static uint32_t g_lastPub = 0;
+#if FC_TEST_BROKER
+static uint32_t g_lastPubTest = 0;
+#endif
 static uint8_t  g_pubErr  = 0;
 static uint8_t  g_pubDbg  = 1;          /* 头几次上报打印原文，之后不打了 */
 
@@ -2073,8 +2080,8 @@ static void publishState(uint32_t now) {
    正式固件仍走原来的紧凑 state 串，完全不受影响。 */
 #if FC_TEST_BROKER
 static void publishTestState(uint32_t now) {
-  if (!g_ready || now - g_lastPub < 500) return;
-  g_lastPub = now;
+  if (!g_ready || now - g_lastPubTest < 500) return;
+  g_lastPubTest = now;
 
   char msg[900];
   snprintf(msg, sizeof(msg),
@@ -2106,7 +2113,7 @@ static void publishTestState(uint32_t now) {
            g_gpsHdop, g_gpsLat, g_gpsLon, g_gpsCog, g_gpsSpd,
            (unsigned long)(g_gpsFix ? now - g_gpsFixMs : 0),
            g_navD, (int)g_navEnd, (int)avStateCode());
-  String c = String("AT+MPUB=\"") + TOPIC_STATE + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
+  String c = String("AT+MPUB=\"") + TOPIC_TEST + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[TESTPUB] %s\n", c.c_str()); }
   sendAt(c);
   digitalWrite(PIN_LED, !digitalRead(PIN_LED));
@@ -2131,7 +2138,8 @@ static void connTick() {
       sendAt("AT");
     }
 #if FC_TEST_BROKER
-    publishTestState(now);
+    publishState(now);       /* 正式控制台仍能看到状态 */
+    publishTestState(now);   /* 测试页拿全量 JSON */
 #else
     publishState(now);
 #endif
