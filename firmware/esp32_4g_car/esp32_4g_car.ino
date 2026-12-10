@@ -280,15 +280,13 @@ v12.51 2026-12-10  跟随提速与顿挫修正（不改硬件）：
                       改成单一停车圈 P_band（默认 0.10 m），避免走走停停；
                    ③ 线速度平滑系数 0.35→0.55，起步不再拖半秒；
                    ④ 正式 state 仍兼容，fwn 升到 1251。
-v12.53 2026-12-10  合并正式与测试遥测（单一固件）：
-                   ① 不再分正式/测试两个构建；一个固件同时发
-                      正式 /state（给控制台）和 /test/state 全量 JSON（给测试页）；
-                   ② 仍订阅正式 /cmd，跟随/导航/遥控和测试页可同时使用；
-                   ③ 测试页不需要合并，继续用现有 test.html；
-                   ④ 正式紧凑 state 格式不变，fwn 升到 1253。
+v12.54 2026-12-10  紧凑 state 补 MPU（串口正常但测试页看不到）：
+                   ① 正式 /state 末尾追加 mok/gz/gb；控制台忽略未知字段，不受影响；
+                   ② 测试页即使只收到紧凑 state，也能显示 MPU 陀螺和零偏；
+                   ③ 超声波仍走 /test/state 全量 JSON，不塞进紧凑串。
     ======================================================================== */
 
-#define FW_VER "v12.53 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.54 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
@@ -2037,11 +2035,12 @@ static void publishState(uint32_t now) {
   if (!g_ready || now - g_lastPub < 350) return;
   g_lastPub = now;
 
-  char msg[320];      /* v12.46 加 la/lo/fx/sat（GPS），再留余量 */
+  char msg[420];      /* v12.54 追加 MPU，留足余量 */
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1253,av=%d,ne=%d,cog=%.0f,spd=%.2f",
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1254,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "mok=%d,gz=%.3f,gb=%.3f",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
            g_fInit ? g_dEst : g_uwbD,        /* 上报融合值：车"以为"的距离 */
@@ -2050,7 +2049,8 @@ static void publishState(uint32_t now) {
            g_odoS, g_odoTh * 57.2958f, g_duty[0], g_duty[1], P_vCap,
            g_magHd, (g_magOk && g_magSgn != 0) ? 1 : 0, g_posX, g_posY, g_navD,
            g_gpsLat, g_gpsLon, g_gpsFix ? 1 : 0, (int)g_gpsSat,
-           (int)avStateCode(), (int)g_navEnd, g_gpsCog, g_gpsSpd);
+           (int)avStateCode(), (int)g_navEnd, g_gpsCog, g_gpsSpd,
+           g_mpuOk ? 1 : 0, g_gyroZ, g_gyroBias);
   String c = String("AT+MPUB=\"") + TOPIC_STATE + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[PUB] %s\n", c.c_str()); }
   sendAt(c);
