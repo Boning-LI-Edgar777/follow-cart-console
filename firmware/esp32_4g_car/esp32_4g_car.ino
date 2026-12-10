@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.55 合并遥测：正式 + 测试参数同一固件，紧凑状态含 MPU/目标速度/超声波）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.56 合并遥测：放开限速 + 跟随提速 + 迟滞跟随）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -289,9 +289,16 @@ v12.55 2026-12-10  网页目标速度与设定一致（设定 0.22，页面目�
                    ② 紧凑 state 增加 s0/s1/s2/sk（三路超声波与有效位），JSON 没到也能看；
                    ③ 控制台发 vel=m/s，去掉“真车速度系数”对实车的 0.6 缩放；
                    ④ 测试页目标列优先用 vtl/vtr，不再用 l×vm 估算；fwn 升到 1255。
+v12.56 2026-12-11  放开限速 + 跟随更快更顺：
+                   ① 标定上限 0.321→0.450，P_vCap 默认 0.450，P_vMax 0.22→0.320；
+                   ② 跟随 kpD 1.30→2.00、加速/减速 0.9/1.2→1.6/2.0、平滑 0.55→0.70；
+                   ③ 停车圈 0.10→0.08、转弯半径 0.25→0.22、角加速度 1.2→1.6；
+                   ④ 网页 p4/p17 上限同步到 0.45，p4 默认 0.32、p16 默认 0.08；
+                   ⑤ 跟随距离环改迟滞：进 0.08m 停住且不原地纠向，离到 0.28m 才重新起步，
+                      行进中继续用差速修方向，不再“停下—纠向—再走”。
     ======================================================================== */
 
-#define FW_VER "v12.55 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.56 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
@@ -309,13 +316,13 @@ static const char* TOPIC_TEST = "fcf65430816b/test/state";
    换算：归一化 × MAX_SPEED_MPS = m/s（两轮共用一个"名义满速"，直走才不歪）；
          只有前馈那一小步才分左右用 MAX_SPEED_L / MAX_SPEED_R。
    满速别照标称写，用 h 命令实测；h 测完会直接告诉你改成多少。       */
-static const float MAX_SPEED_MPS = 0.321f;   /* 满速：h 命令实测（右 0.305 左 0.337，取平均）*/
+static const float MAX_SPEED_MPS = 0.450f;   /* 速度标定上限：留出余量，不再把车锁在 0.321；实际满速仍看 h 实测 */
 static const float MAX_SPEED_L   = 0.337f;   /* 左轮满速：前馈用，和右轮差 10%，分开算才不歪 */
 static const float MAX_SPEED_R   = 0.305f;   /* 右轮满速 */
 
 /* 全局限速（m/s）：跟随、遥控、台架、定距、后退 —— 所有模式都受它约束。
    网页"限速"滑块发 vc=<数值> 改它，存在 Flash 里，掉电不丢。 */
-static float P_vCap = 0.321f;
+static float P_vCap = 0.450f;
 /* 轮距（严格说是"左右驱动轮接地点的中心距"，差速运动学里就是它）。
    ★ 2026-12-08 二次实测 480 mm（第一次估的 390 是错的，原来固件里写的 0.32 更离谱）：
      0.32 只有实际的 2/3，等于差速指令给少了三分之一 ——
@@ -329,12 +336,11 @@ static float P_vCap = 0.321f;
 static const float WHEELBASE_M   = 0.48f;    /* 轮距 m：实测 480mm（接地中心距）*/
 
 /* 加速度限幅（m/s²）：速度每秒最多变多少 —— 这是"顺不顺"的第一道闸 */
-static const float ACC_UP_MPS2        = 1.20f;   /* 遥控：起步 / 加速 */
-static const float ACC_DN_MPS2        = 1.40f;   /* 遥控：减速 */
-/* 跟随加速度：v12.32 起可在线调（台架 A 命令），默认比旧版 0.30/0.60 提了一档。
-   嫌跟车肉就 A 0.8 1.2；嫌冲就 A 0.3 0.6 调回去，不用重烧。 */
-static float P_accUpF = 0.90f;                 /* 跟随：加速 m/s² */
-static float P_accDnF = 1.20f;                 /* 跟随：减速 m/s² */
+static const float ACC_UP_MPS2        = 1.40f;   /* 遥控：起步 / 加速 */
+static const float ACC_DN_MPS2        = 1.60f;   /* 遥控：减速 */
+/* 跟随加速度：v12.56 再提一档，追人跟得上又不至于一冲一冲。 */
+static float P_accUpF = 1.60f;                 /* 跟随：加速 m/s² */
+static float P_accDnF = 2.00f;                 /* 跟随：减速 m/s² */
 #define AV_ACC_MPS2 1.20f                      /* 避障动作专用加速度：后退/转向/急停都要跟手 */
 
 /* 状态上报：控制阶段建议 0，避免和接收抢模块队列；调试时可改 1 */
@@ -508,8 +514,8 @@ static CtrlMode g_mode = MODE_STOP;
 static bool     g_avFast = false;   // 避障动作中：斜坡改用 AV_ACC_MPS2，不吃跟随的慢加速度
 /* 避障的 5 个在线参数（P_avTrig/P_avRel/P_avRev/P_avSide/P_avSteer）与状态机本体
    一起放在 PART 5b 开头 —— 门限只有一套，就近定义，免得两处各写一个数。 */
-static float    P_turnR  = 0.25f;   // 最小转弯半径 m（越小转得越急）
-static float    P_band   = 0.10f;   // 跟随停车圈 m：|距离误差| 小于它才停
+static float    P_turnR  = 0.22f;   // 最小转弯半径 m（越小转得越急）
+static float    P_band   = 0.08f;   // 跟随停车圈 m：|距离误差| 小于它才停
 
 /* 角度死区：目标几乎在正前方时不做任何修正。
    没有它，UWB 角度在 0° 附近抖 ±2° 就会让车左右来回拧。 */
@@ -2047,7 +2053,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1255,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1256,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
@@ -2151,7 +2157,7 @@ static void connTick() {
 /* ==================== PART 5  跟随控制（UWB 闭环，20ms） ==================== */
 
 static float P_dSet = 1.50f;   // 目标水平距离 m
-static float P_kpD  = 1.30f;   // 距离增益：误差 0.1 m → 多要 0.13 m/s
+static float P_kpD  = 2.00f;   // 距离增益：误差 0.1 m → 要 0.20 m/s，追得更紧
 /* 角度增益 1/s。★ 2026-12-08 随轮距一路下调：0.80（L=0.32）→ 0.65（L=0.39）→ 0.55（L=0.48）。
    原因：比例项要经过 L/2 换成差速，阻尼项（P_wD × 实测角速度）不过 L，
    所以 L 一变，比例支路的权限就跟着变，阻尼相对改变，表现是内侧轮来回反转。
@@ -2159,13 +2165,13 @@ static float P_kpD  = 1.30f;   // 距离增益：误差 0.1 m → 多要 0.13 m/
    取 0.55（略多一点跟手）。仿真对比：L=0.48 时 kpTh 0.65 → 轮反转 0.7 次、
    0.55 → 0.3 次，且换向 7.7 → 6.3。 */
 static float P_kpTh = 0.55f;   // 角度增益 1/s：偏 30° → 角速度 0.29 rad/s
-static float P_vMax = 0.22f;   // 最大线速度 m/s
-static float P_wMax = 0.90f;   // 角速度硬上限 rad/s
+static float P_vMax = 0.320f;   // 最大线速度 m/s：先放到实测满速，别再用 0.22 锁着
+static float P_wMax = 1.10f;    // 角速度硬上限 rad/s
 /* cfg= 第 6 位（旧 dbD）已废弃，由下面的 P_band 取代；收下但不存，别再加回变量 */
 static float P_hgt  = 0.50f;   // 基站与标签的高度差 m
 static float P_wD   = 0.12f;   // 转向阻尼 s：对着编码器实测角速度收手（0.10~0.20 合适）
-static float P_wSlew= 1.20f;   // 角加速度上限 rad/s²：限制猛打方向
-static float P_vMin = 0.05f;   // 转动时最低线速度 m/s（保证有角速度可用）
+static float P_wSlew= 1.60f;   // 角加速度上限 rad/s²：限制猛打方向
+static float P_vMin = 0.07f;   // 转动时最低线速度 m/s（保证有角速度可用）
 
 static bool  g_moving = false;
 static float g_wOut   = 0;        /* 上一拍输出的角速度，用来限"猛打方向" */
@@ -2903,18 +2909,32 @@ static void followStep(float dt) {
   uwbFuse(dt, fresh);                   /* 每拍都要跑：编码器负责推进角度 */
   if (!g_fInit) { setTarget(0, 0); return; }
 
-  /* ---- 距离环：斜距换水平距离，圈内停车、圈外追 ---- */
+  /* ---- 距离环：斜距换水平距离，带迟滞：进圈停，出圈 2.5 倍才重新起步 ----
+     旧版一进 0.10 m 就停，稍微动一点又走，表现就是"总是停下来纠正转向、走走停停"。
+     现在停住时不再原地拧方向；只有人再次走远，才重新起步并在行进中修方向。 */
   float dh = sqrtf(fmaxf(0.01f, g_dEst * g_dEst - P_hgt * P_hgt));
   float e  = dh - P_dSet;
 
   float v = 0;
-  const float stopBand = fmaxf(P_band, 0.05f);   /* 单一停车圈：进圈停，出圈立刻走 */
+  const float stopBand  = fmaxf(P_band, 0.05f);
+  const float startBand = fmaxf(P_band * 2.5f, 0.28f);
 
-  if (fabsf(e) < stopBand) {
-    g_moving = false;                    /* 到位：停 */
-    v = 0;
-  } else {
-    g_moving = true;
+  if (!g_moving) {
+    /* 已停稳：没再次走远就一直停，且不原地转向 */
+    if (fabsf(e) <= startBand) {
+      g_vCmd = 0; g_wOut = 0;
+      setTarget(0, 0);
+      return;
+    }
+    g_moving = true;                 /* 人走远了，重新起步 */
+  } else if (fabsf(e) < stopBand) {
+    /* 到达目标附近：停住，方向也归零，不再停下来纠向 */
+    g_moving = false; g_vCmd = 0; g_wOut = 0;
+    setTarget(0, 0);
+    return;
+  }
+
+  {
     float ee = e - (e > 0 ? 1.0f : -1.0f) * stopBand;
     v = constrain(P_kpD * ee, -P_vMax * 0.6f, P_vMax);
   }
@@ -2953,7 +2973,7 @@ static void followStep(float dt) {
   if (g_moving && fabsf(v) < P_vMin) v = (v >= 0 ? P_vMin : -P_vMin);
 
   /* 线速度平滑：抹平死区开关造成的跳变 */
-  g_vCmd += 0.55f * (v - g_vCmd);
+  g_vCmd += 0.70f * (v - g_vCmd);
   v = g_vCmd;
 
   /* ---- 差速 → 归一化（v12.39 走 mixLR：外侧轮不再被顶到满速） ---- */
@@ -3242,7 +3262,7 @@ static void onMqttMessage(const String& payload) {
     }
     if (n >= 6) {
       P_dSet = v[0]; P_kpD = v[1]; P_kpTh = v[2];
-      P_vMax = v[3]; P_wMax = v[4];
+      P_vMax = constrain(v[3], 0.03f, MAX_SPEED_MPS); P_wMax = constrain(v[4], 0.20f, 2.00f);
       /* v[5] 是老版的"距离死区 dbD"：v12.6 起由 band（第 9 个参数）统一管，
          这里只收下占位、不参与计算，免得网页的 9 元组对不上号。 */
       if (n >= 7) P_hgt = v[6];
