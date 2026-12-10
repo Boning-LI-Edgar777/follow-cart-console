@@ -364,7 +364,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-10d · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-10e · 只读遥测</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -651,6 +651,8 @@ function renderChecks(){
     if(!j.mag.ok) out.push(['bad','磁力计离线','检查 GY-271 供电和 I2C；不要贴电机/大电流线。']);
     else if(!j.__compact && typeof j.mag.b === 'number' && (j.mag.b < 5 || j.mag.b > 200)) out.push(['warn','磁场强度异常','|B| = ' + j.mag.b.toFixed(1) + ' µT，检查磁干扰或校准。']);
     if(Math.abs(j.enc.l - j.enc.r) > 0.06 && (Math.abs(j.enc.tl) > 0.03 || Math.abs(j.enc.tr) > 0.03)) out.push(['warn','左右轮速差偏大','先看轮胎打滑、编码器方向和速度环积分。']);
+    if(j.enc.tl > 0.05 && Math.abs(j.enc.l) < 0.005) out.push(['bad','左轮有目标但不转','目标 ' + j.enc.tl.toFixed(2) + ' m/s，实测 0；先查 B 通道/电机线/供电/卡死，再看代码。']);
+    if(j.enc.tr > 0.05 && Math.abs(j.enc.r) < 0.005) out.push(['bad','右轮有目标但不转','目标 ' + j.enc.tr.toFixed(2) + ' m/s，实测 0；先查 A 通道/电机线/供电/卡死，再看代码。']);
     if(!j.__compact){
       if(!j.uwb.ok || j.uwb.age > 2000) out.push(['warn','UWB 丢帧','标签距离/角度超过 2 秒没更新；检查标签和基站。']);
       else if((j.uwb.g + j.uwb.b) > 20 && j.uwb.b / (j.uwb.g + j.uwb.b) > 0.25) out.push(['warn','UWB 野值偏多','坏帧占比 ' + Math.round(j.uwb.b / (j.uwb.g + j.uwb.b) * 100) + '%，检查遮挡/多径。']);
