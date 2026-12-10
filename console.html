@@ -2808,6 +2808,8 @@ function beginOverride(){
   S.overrideIdle = true;
   S.running = false;
   S.navSent = false; S.navSoft = false; S.navD = null; S.navDAt = 0;
+  for(const kk in keysDown) keysDown[kk] = false;   /* 接管从"没按"开始，别延续上一个按键 */
+  touch.f = touch.b = touch.l = touch.r = false;
   if(S.planning){ gPlanSeq++; S.planning = false; }   /* 作废还在回来的道路规划 */
   if(gPreview) gPreview.hide();
   $('stage').classList.add('take');
