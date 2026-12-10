@@ -1766,7 +1766,12 @@ function buildRoute(dest){
   if(gPreview) gPreview.hide();
   if(!o){ toast('还没定位，没法规划路线'); paintCard(); return; }
   const straight = metersBetween(o, dest);
-  if(straight > 300){ toast('目的地 ' + straight.toFixed(0) + ' m，太远了（先 300 m 以内）'); paintCard(); return; }
+  if(straight > 300){
+    S.gmapTarget = null; S.placeName = '';
+    toast('目的地 ' + straight.toFixed(0) + ' m，太远了（先 300 m 以内）');
+    paintCard();
+    return;
+  }
 
   if(S.routeMode === 'line' || !gMap){
     setRoute(S.routeMode === 'line' ? '直线' : '直线（地图未就绪）',
