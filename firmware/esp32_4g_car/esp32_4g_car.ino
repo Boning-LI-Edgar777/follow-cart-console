@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.57 合并遥测：速度链路审计 + 跟随不再按角度降速）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.58：心跳不打断、连续跟随、UWB 短丢保持）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -301,9 +301,18 @@ v12.57 2026-12-11  速度链路审计（用户：跟随还是慢，要确认没�
                    ② 跟随后退上限从 0.6×P_vMax 改成 P_vMax，前后同一个实际速度上限；
                    ③ 每秒串口打印 [SPD] e / v / 目标 / 实测 / 占空比 / 设定 / 限速，便于核对；
                    ④ 保持 v12.56 的 0.45 标定上限、0.32 跟车目标、迟滞起步。
+v12.58 2026-12-11  跟随不再被心跳/距离环打断（只做定点修复，不重写状态机）：
+                   ① 网页每秒发的 mode=follow 是心跳，已在跟随模式时不再 stopNow()/清 PID；
+                   ② 删除“进 0.08m 停、出 0.28m 才走”的离散距离环，改成连续速度；
+                      只有目标真的静止且已在死区内才允许 v=0，原地纠向时保留最低爬行；
+                   ③ UWB 短时丢帧不再立刻停车：1.5s 内按最近航向/距离保持并降速，
+                      超时才安全停车；
+                   ④ 4G 上报加大 UART 发送缓冲，避免 900B 全量 JSON 把控制环卡住；
+                   ⑤ 前方 0.9m 外不再无条件限到 0.15m/s，避障限速带加平滑；
+                   ⑥ 超声波触发前残高检查 1ms→0.3ms，减少控制拍抖动。
     ======================================================================== */
 
-#define FW_VER "v12.57 合并遥测"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.58 跟随连续"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
@@ -428,6 +437,7 @@ static float    g_uwbD = 0, g_uwbA = 0;
 static bool     g_uwbOk = false;
 static uint32_t g_uwbLastMs = 0;
 static uint32_t g_uwbFrames = 0;
+static uint32_t g_uwbMoveMs = 0;      /* 最近一次距离变化明显的时刻：判断“人还在走” */
 
 /* ---------------- 角度融合状态（原理见 PART 5 的 uwbFuse）----------------
    车"以为"的角度/距离存在这里，控制只用这两个量，不直接用单帧原始值。 */
@@ -2058,7 +2068,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1257,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1258,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
@@ -2177,6 +2187,7 @@ static float P_hgt  = 0.50f;   // 基站与标签的高度差 m
 static float P_wD   = 0.12f;   // 转向阻尼 s：对着编码器实测角速度收手（0.10~0.20 合适）
 static float P_wSlew= 1.60f;   // 角加速度上限 rad/s²：限制猛打方向
 static float P_vMin = 0.07f;   // 转动时最低线速度 m/s（保证有角速度可用）
+static const uint32_t UWB_HOLD_MS = 1500;  // UWB 短时丢帧保持时间：超时才安全停车
 
 static bool  g_moving = false;
 static float g_wOut   = 0;        /* 上一拍输出的角速度，用来限"猛打方向" */
@@ -2293,12 +2304,13 @@ static void sonarPoll() {
   /* ---- 阶段 0：到 50ms 周期才发起新一轮（v12.38 70→50ms，三路 20Hz） ---- */
   if (millis() - g_sonarMs < 50) return;
 
-  /* 触发前确认三路 ECHO 都为低，每路最多等 1ms；残高的路本轮判无效 */
+  /* 触发前确认三路 ECHO 都为低：每路最多等 0.3ms（v12.58 由 1ms 收紧）。
+     三路最坏 0.9ms，不再让一个坏探头把 20ms 控制拍拖出 3ms。残高的那路本轮判无效。 */
   for (int i = 0; i < SONAR_N; i++) {
     stuck[i] = false;
     uint32_t t0 = micros();
     while (digitalRead(SONAR_ECHO[i]) == HIGH) {
-      if (micros() - t0 > 1000) { stuck[i] = true; break; }
+      if (micros() - t0 > 300) { stuck[i] = true; break; }
     }
   }
 
@@ -2457,6 +2469,7 @@ static float    g_straightHd   = 0;  /* v12.44：直行确认段的保持航向 
 static float    g_backOdo  = 0;      /* 本次后退实际走过的距离 m（单独维护，不用 g_odoS） */
 static uint8_t  g_backRetry = 0;     /* 两侧都窄时的重试计数 */
 static float    g_yawDeg   = 0;      /* 本次机动累计转角 °（左正，陀螺积分） */
+static float    g_avCapN   = 1.0f;   /* v12.58：前方限速的平滑值，避免限速档位跳变 */
 static uint32_t g_yawMs    = 0;
 static uint8_t  g_turnInt  = 0;      /* 转向被"侧向贴脸"打断的次数（≥3 报警） */
 
@@ -2576,13 +2589,23 @@ static void avoidanceApply(float& vN, float& wN) {
   if (g_avState == AV_IDLE) {
     g_avFast = false;
 
-    /* 5.3 室内限速表：越近越慢。只压前进方向，后退/原地转不受影响。 */
-    if (vN > 0.0f && df < 9.0f) {
-      float capM = (df > 1.20f) ? 0.15f : (df > 0.80f) ? 0.12f
-                 : (df > 0.50f) ? 0.08f : 0.05f;
-      float capN = capM / MAX_SPEED_MPS;
-      if (vN > capN) vN = capN;
+    /* 5.3 室内限速表（v12.58 收紧作用范围）：
+       旧版只要前方 1.2m 内有回波就把前进压到 0.15m/s，室内跟人几乎永远快不起来。
+       现在只在 0.9m 内才限速，且分档更宽：
+         0.60~0.90m → 0.30m/s
+         0.45~0.60m → 0.20m/s
+         0.30~0.45m → 0.10m/s
+       0.30m 以内交给下面的后退-比较-转状态机，不再靠限速硬蹭。
+       限速值做一阶平滑，档位切换不会让 PWM 台阶跳变。 */
+    float capM = MAX_SPEED_MPS;
+    if (df < 0.90f) {
+      capM = (df > 0.60f) ? 0.30f : (df > 0.45f) ? 0.20f : 0.10f;
     }
+    float capN = capM / MAX_SPEED_MPS;
+    /* 变近（限速变低）快速收，变远慢慢放：安全方向不犹豫，恢复方向不突跳 */
+    float kCap = (capN < g_avCapN) ? 0.60f : 0.15f;
+    g_avCapN += kCap * (capN - g_avCapN);
+    if (vN > 0.0f && vN > g_avCapN) vN = g_avCapN;
 
     /* v12.42：只有"正在往前开"才触发避障。
        停车状态下（遥控松手/跟随圈内停住/vN≈0）前面有东西就不动 —— 否则车一上电
@@ -2900,7 +2923,18 @@ static void followStep(float dt) {
     return;
   }
 
-  if (!g_uwbOk) {                       /* 基站掉线：停住，等恢复后重新定位 */
+  /* v12.58：UWB 短时丢帧不立刻停。
+     700ms 没帧只是 g_uwbOk=false；这里再给 1.5s 保持窗口：
+       · 用最近一次融合航向/距离 + 陀螺预测继续走；
+       · 线速度降到 60%，方向仍按差速修；
+       · 超过 1.5s 才安全停车。
+     这样人转身遮挡、标签短暂丢帧不会造成“停—等—再起步”。 */
+  bool uwbLost = !g_uwbOk;
+  uint32_t uwbAge = millis() - g_uwbLastMs;
+  if (uwbLost && (!g_fInit || uwbAge > UWB_HOLD_MS)) {
+    if (g_moving || fabsf(g_vCmd) > 0.005f) {
+      DBG.printf("[UWB] 丢帧 %lums 超过保持窗口 → 安全停车\n", (unsigned long)uwbAge);
+    }
     g_moving = false; g_wOut = 0; g_unstable = false; g_fInit = false;
     g_vCmd = 0;
     setTarget(0, 0);
@@ -2914,34 +2948,46 @@ static void followStep(float dt) {
   uwbFuse(dt, fresh);                   /* 每拍都要跑：编码器负责推进角度 */
   if (!g_fInit) { setTarget(0, 0); return; }
 
-  /* ---- 距离环：斜距换水平距离，带迟滞：进圈停，出圈 2.5 倍才重新起步 ----
-     旧版一进 0.10 m 就停，稍微动一点又走，表现就是"总是停下来纠正转向、走走停停"。
-     现在停住时不再原地拧方向；只有人再次走远，才重新起步并在行进中修方向。 */
+  /* ---- 距离环：连续速度，不再“进圈停、出圈才走” ----
+     旧版 stopBand=0.08 / startBand=0.28，人稍微动一下就会停车再起步。
+     现在只保留一个 3~8cm 的“真正到点死区”：
+       · 人在走（1.5cm 内有过距离变化）或航向误差 >3° → 至少给 P_vMin 爬行；
+       · 人真的静止且已在死区 → 才允许 v=0（否则会永远顶着人走）。
+     方向修正始终靠左右轮差速，不靠停车。 */
   float dh = sqrtf(fmaxf(0.01f, g_dEst * g_dEst - P_hgt * P_hgt));
   float e  = dh - P_dSet;
 
-  float v = 0;
-  const float stopBand  = fmaxf(P_band, 0.05f);
-  const float startBand = fmaxf(P_band * 2.5f, 0.28f);
+  float v = constrain(P_kpD * e, -P_vMax, P_vMax);
+  bool targetMoving = (millis() - g_uwbMoveMs < 700);
+  bool needTurn     = (fabsf(g_aEst) > 3.0f);
+  float holdBand    = fmaxf(P_band, 0.03f);
 
-  if (!g_moving) {
-    /* 已停稳：没再次走远就一直停，且不原地转向 */
-    if (fabsf(e) <= startBand) {
-      g_vCmd = 0; g_wOut = 0;
-      setTarget(0, 0);
-      return;
+  if (fabsf(e) < holdBand && !targetMoving && !needTurn) {
+    v = 0;                             /* 人停在设定距离上：真正的保持，不是抖动停车 */
+  } else if (fabsf(v) < P_vMin) {
+    v = (e >= 0.0f) ? P_vMin : -P_vMin; /* 其余情况最低爬行，保证转向有差速可用 */
+  }
+  g_moving = (fabsf(v) > 0.005f);
+
+  /* 丢帧保持段：按最近航向继续，但把线速度压到 60%，避免盲走太快 */
+  if (uwbLost) {
+    float cap = P_vMax * 0.60f;
+    v = constrain(v, -cap, cap);
+    if (fabsf(v) < P_vMin * 0.60f) v = (g_vCmd >= 0.0f) ? P_vMin * 0.60f : -P_vMin * 0.60f;
+    static uint32_t lostLogMs = 0;
+    if (millis() - lostLogMs > 500) {
+      lostLogMs = millis();
+      DBG.printf("[UWB] 丢帧 %lums，保持航向继续走（降速 %.2f m/s），%lums 后超时\n",
+                 (unsigned long)uwbAge, fabsf(v), (unsigned long)(UWB_HOLD_MS - uwbAge));
     }
-    g_moving = true;                 /* 人走远了，重新起步 */
-  } else if (fabsf(e) < stopBand) {
-    /* 到达目标附近：停住，方向也归零，不再停下来纠向 */
-    g_moving = false; g_vCmd = 0; g_wOut = 0;
-    setTarget(0, 0);
-    return;
   }
 
-  {
-    float ee = e - (e > 0 ? 1.0f : -1.0f) * stopBand;
-    v = constrain(P_kpD * ee, -P_vMax, P_vMax);   /* 前进/后退同一个上限，不再乘 0.6 */
+
+  /* 真正到点：人停住且没有航向要修，才允许完全静止；不在这个条件下绝不因距离抖动停车 */
+  if (fabsf(v) < 0.005f) {
+    g_wOut = 0;
+    setTarget(0, 0);
+    return;
   }
 
   /* ---- 转向环：比例 + 阻尼 ----
@@ -3203,6 +3249,13 @@ static void onMqttMessage(const String& payload) {
     String m = s.substring(5);
     if (m == "follow" && millis() - g_bootMs < BOOT_GUARD_MS) {
       DBG.println("[!] 上电保护中，忽略跟随指令");
+      return;
+    }
+    /* v12.58 关键修复：网页在跟随中每秒发一次 mode=follow 当心跳。
+       以前这里无条件 stopNow()，等于每秒清一次 PID/目标/积分，车必然一顿一顿。
+       已经在网页跟随模式时，只续心跳，不动控制状态。 */
+    if (m == "follow" && g_mode == MODE_FOLLOW && !g_localFollow) {
+      g_estop = false;
       return;
     }
     /* 任何模式切换先把上一模式彻底停掉：定距/台架序列/导航/原始占空比
@@ -3508,6 +3561,10 @@ void setup() {
   navResetPose();                  /* 导航坐标系从当前位置起步 */
 #endif
 
+  /* v12.58：4G 一次全量 JSON 约 900B，默认 256B TX 缓冲会让 gsm.print() 阻塞，
+     控制环每 500ms 被拖住几十毫秒，表现就是“一顿一顿”。
+     先加大 TX 缓冲，让上报只入队、不阻塞控制。 */
+  gsm.setTxBufferSize(4096);
   gsm.begin(GSM_BAUD, SERIAL_8N1, GSM_RX, GSM_TX);
   uwb.begin(UWB_BAUD, SERIAL_8N1, UWB_RX, UWB_TX);
 
@@ -4296,6 +4353,24 @@ static void uwbPoll();
    前四步都是非阻塞的；只有台架标定命令（z/h/k/w/j）会 delay，
    那几秒里 4G 会掉心跳，测完会自动重连，这是设计好的。 */
 void loop() {
+  /* v12.58 控制周期体检：只记录、不做控制。
+     5 秒内最大 loop 周期 >25ms 才打印一行，用来抓“谁把控制环卡住了”。 */
+  static uint32_t loopPrev = 0, loopMax = 0, loopLog = 0;
+  uint32_t loopNow = millis();
+  if (loopPrev) {
+    uint32_t d = loopNow - loopPrev;
+    if (d > loopMax) loopMax = d;
+  }
+  loopPrev = loopNow;
+  if (loopNow - loopLog > 5000) {
+    if (loopMax > 25) {
+      DBG.printf("[LOOP] 5s 内最大周期 %lums（正常应 <25ms；>50ms 会明显顿挫）\n",
+                 (unsigned long)loopMax);
+    }
+    loopMax = 0;
+    loopLog = loopNow;
+  }
+
   pollSerialCmd();      // 非阻塞读取 USB 串口命令（台架标定用）
   seqUpdate();          // 自动序列推进
 
@@ -4426,7 +4501,11 @@ static void uwbPoll() {
       if (dist > 3000) continue;                        /* 超量程当无效 */
       if (ang < -180 || ang > 180) continue;
 
-      g_uwbD = dist / 100.0f;
+      float nd = dist / 100.0f;
+      /* 距离有意变化 >1.5cm 说明人还在走；跟随距离环用它决定“允许最低爬行”
+         还是“真的到点可以停”。单帧噪声不会触发。 */
+      if (fabsf(nd - g_uwbD) > 0.015f) g_uwbMoveMs = millis();
+      g_uwbD = nd;
       g_uwbA = ang;
       g_uwbOk = true;
       g_uwbLastMs = millis();
