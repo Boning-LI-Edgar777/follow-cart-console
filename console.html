@@ -2818,7 +2818,7 @@ function beginOverride(){
   cli.publish(TOPIC_CMD, 'stop');
   cli.publish(TOPIC_CMD, 'navstop');
   cli.publish(TOPIC_CMD, 'mode=remote');
-  S.followMap = false; paintLocBtn();
+  S.followMap = true; paintLocBtn();   /* 接管时也让地图跟着车，别把车开出视野 */
   banner('手动接管：已停车 · 方向键低速 · 松手即停', 'warn', 0);
   const tb = $('toasts'); if(tb) tb.innerHTML = '';   /* 别让"已恢复运行"之类的旧提示留在这里 */
   log('进入手动接管：自动导航暂停，限速 ' + OV_SP.toFixed(2) + ' m/s');
@@ -2859,7 +2859,7 @@ function endOverride(resume){
     S.running = false; syncRunBtn();
     buildRoute(S.gmapTarget);          /* 从当前 GPS 重新算，避免回到旧航点 */
     S.followMap = true; paintLocBtn();
-    if(!S.planning) banner('已从当前位置重新规划，点「开始导航」继续', 'ok', 5000);
+    if(!S.planning && S.route) banner('已从当前位置重新规划，点「开始导航」继续', 'ok', 5000);
   }
   paintCard();
 }
