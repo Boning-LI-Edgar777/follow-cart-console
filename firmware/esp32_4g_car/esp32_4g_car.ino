@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.64：磁力计静默、全局 broker、台架串口、短时轨迹预测、百分比控制/显示）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.65：台架走正式链、磁力计静默、短时轨迹预测、百分比控制/显示）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -112,17 +112,18 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.65 2026-12-11  台架命令改走正式 cmd，解决“发 M/K 没反应”：
+                      ① 4G 模块的第二个订阅（test/cmd）经常超时/失败；
+                      ② 测试台改为向正式 cmd 发 "bench:M/K/C/..."；
+                      ③ 固件识别 bench: 前缀，复用同一套台架解析；
+                      ④ 仍兼容旧的 test/cmd，订阅成功时照常工作。
    v12.64 2026-12-11  磁力计标定时不再被周期日志刷屏：
                       ① 台架 M/C/K 命令执行时，临时静默 [VELP]/[AVD] 周期日志；
                       ② 执行前清空 64 行旧日志，M 的输出不会被旧刷屏顶掉；
                       ③ 控制/避障逻辑不变，静默结束后日志自动恢复。
-   v12.63 2026-12-11  broker 切换，解决网页一直“重连中”：
-                      ① 当前网络到 broker-cn.emqx.io 的 1883/8084 不可达，DNS 也不稳定；
-                      ② MQTT_HOST 改为 broker.emqx.io:1883，主题和 clientId 不变；
-                      ③ 网页同步改 wss://broker.emqx.io:8084/mqtt，控制逻辑不变。
    ======================================================================== */
 
-#define FW_VER "v12.64 磁力计静默"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.65 台架走正式链"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -1936,7 +1937,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1264,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1265,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -3222,9 +3223,20 @@ static void navStep(float dt) {
 static const uint32_t STOP_CONFIRM_MS = 250;   // 挂起窗口
 static uint32_t g_stopPendingMs = 0;
 
+/* 台架命令解析在 PART 6 后面定义；正式 cmd 里的 bench: 前缀也走同一套。 */
+static void handleBenchCmd(String s);
+
 static void onMqttMessage(const String& payload) {
   String s = payload;
   s.trim();
+  /* v12.65：测试台命令走正式 cmd（bench:M / bench:K / bench:C ...）。
+     原因：4G 模块的第二个订阅 test/cmd 经常超时，M/K 看起来发了其实没到。 */
+  if (s.startsWith("bench:")) {
+    String b = s.substring(6);
+    b.trim();
+    if (b.length()) handleBenchCmd(b);
+    return;
+  }
   g_lastCmdMs = millis();
   g_everCmd = true;
 
