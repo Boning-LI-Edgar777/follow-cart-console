@@ -121,7 +121,8 @@ static TeePrint g_dbg;
                       ① 跟随心跳超时 3s→8s。手机浏览器切后台/锁屏时 rAF 被节流，
                         1Hz 心跳断 3s 就会误判“网页没了”，表现为走一段突然急停；
                       ② 控制台跟随心跳 1Hz→2Hz；UWB 丢帧仍有独立 2s 安全停车，
-                        所以放宽心跳不会牺牲标签丢失时的保护。
+                        所以放宽心跳不会牺牲标签丢失时的保护；
+                      ③ UWB 超时停车改为“目标归零 + 速度环斜坡”，不再 stopAll() 硬切。
    v12.72 2026-12-11  3.5m 停车圈 + UWB 原始帧过滤：
                       ① 跟随目标距离 1.5→3.5m，可在 0.8~4.5m 调；距离 ≤ 半径时不前进、
                         不后退、不修方向，超过 半径+0.20m 回差才恢复跟随；
@@ -2943,6 +2944,8 @@ static void followStep(float dt) {
     g_moving = false; g_wOut = 0; g_unstable = false; g_fInit = false;
     g_followInside = false;
     g_vCmd = 0;
+    /* v12.73：UWB 超时用“目标归零 + 速度环斜坡”停，不直接 stopAll() 硬切。
+       这样 0.3m/s 时约 0.15s 停住，不会像撞墙一样一顿。 */
     setTarget(0, 0);
     return;
   }
