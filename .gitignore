@@ -1,0 +1,7 @@
+# 只保留 .ino 固件源码，不提交编译产物
+firmware/build/
+firmware/**/build/
+*.bin
+*.hex
+*.elf
+*.map

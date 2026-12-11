@@ -71,22 +71,17 @@ arduino-cli compile --fqbn esp32:esp32:esp32 \
 
 > 编译注意：`#endif` 同一行后面不能再写语句。`#endif  if (...)` 会让 `if` 被预处理器当成多余 token 丢掉。v12.49 审查修正3 已把这个 `publishState()` 的 350ms 限速判断移回下一行。
 
-当前唯一需要烧的 bin：
+当前唯一需要烧的固件源码：
 
-- `ESP32固件_v12.62_台架串口.bin`，418544 B
+- `esp32_4g_car/esp32_4g_car.ino`
 
-`build/` 里旧的 `v12.51`、`v12.52` 仅作历史备份，不要再烧。
+不再保存 `.bin`、`.hex` 等编译产物；需要时由 Arduino IDE 临时编译上传。
 
 ## 烧录
 
-Arduino IDE 选择 **ESP32 Dev Module**，或者用 esptool：
+Arduino IDE 打开 `esp32_4g_car/esp32_4g_car.ino`，开发板选 **ESP32 Dev Module**，端口选实际 COM 口，直接点“上传”。
 
-```bash
-esptool.py --chip esp32 --port COMx --baud 921600 \
-  write_flash 0x10000 "ESP32固件_v12.62_台架串口.bin"
-```
-
-只烧应用分区时地址是 `0x10000`；如果整片擦除后第一次烧录，bootloader、分区表和应用要按 Arduino 默认地址一起烧。
+不保存、不发布 `.bin`；需要命令行验证编译时，可以把输出目录放到系统临时目录，验证完删除。
 
 ## 测试遥测内容
 

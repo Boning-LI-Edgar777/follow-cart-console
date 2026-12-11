@@ -416,7 +416,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   <details class="help">
     <summary>接入说明 / 主题与固件</summary>
     <div>
-      车端合并固件：<code>ESP32固件_v12.62_台架串口.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      车端固件：<code>esp32_4g_car.ino</code>（Arduino IDE 打开，ESP32 Dev Module，直接上传）。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
       默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
       台架串口：命令发 <code>fcf65430816b/test/cmd</code>，串口回显发 <code>fcf65430816b/test/log</code>；固件要 v12.62 才支持。<br>
