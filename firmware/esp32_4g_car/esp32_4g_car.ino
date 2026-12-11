@@ -449,7 +449,6 @@ static float    g_uwbD = 0, g_uwbA = 0;
 static bool     g_uwbOk = false;
 static uint32_t g_uwbLastMs = 0;
 static uint32_t g_uwbFrames = 0;
-static uint32_t g_uwbMoveMs = 0;      /* 最近一次距离变化明显的时刻：判断“人还在走” */
 
 /* ---------------- 角度融合状态（原理见 PART 5 的 uwbFuse）----------------
    车"以为"的角度/距离存在这里，控制只用这两个量，不直接用单帧原始值。 */
@@ -2968,8 +2967,9 @@ static void uwbFuse(float dt, bool fresh) {
   }
 
   /* ---- ③d 学“人往哪走”：用相邻有效帧的融合值差分 ----
-     距离差分就是径向速度；角度差分先减掉 dG（车体自己转的那部分），
-     剩下的才是标签相对车头的角速度。只做低通，不做大预测，防止噪声被放大。 */
+     距离差分先扣掉“车体自己沿视线方向走的那部分”，剩下的才是标签真正的径向速度；
+     角度差分先减掉 dG（车体自己转的那部分），剩下的才是标签相对车头的角速度。
+     只做低通，不做大预测，防止噪声被放大。 */
   uint32_t nowU = millis();
   if (reacquired) {
     g_tagVd = 0; g_tagVa = 0;
@@ -2979,7 +2979,12 @@ static void uwbFuse(float dt, bool fresh) {
     if (g_lastTagMs && nowU > g_lastTagMs) {
       float dtU = (nowU - g_lastTagMs) / 1000.0f;
       if (dtU > 0.02f && dtU < 0.60f) {
-        float vd = (g_dEst - g_lastTagD) / dtU;
+        float relVd = (g_dEst - g_lastTagD) / dtU;
+        /* 车体实际平均速度沿视线的分量：车往标签方向走，会让距离变小，
+           这不是标签在走；不扣掉的话，目标静止也会被误判成“还在动”。 */
+        float cartV = 0.5f * (g_spdL + g_spdR);
+        float cartRad = cartV * cosf(g_aEst * DEG2RAD);
+        float vd = relVd + cartRad;
         float va = wrap180((g_aEst - g_lastTagA) - g_tagGyroAcc) / dtU;
         /* 人正常走 0~2m/s、转身 0~240°/s；超了就是野值/帧间隔异常，不要学 */
         if (fabsf(vd) < 2.0f && fabsf(va) < 240.0f) {
@@ -3077,8 +3082,11 @@ static void followStep(float dt) {
   float e  = dh - P_dSet;
 
   float v = constrain(P_kpD * e, -P_vMax, P_vMax);
-  bool targetMoving = (millis() - g_uwbMoveMs < 700) ||
-                      (g_predConf > 0 && (fabsf(g_tagVd) > 0.12f || fabsf(g_tagVa) > 8.0f));
+  /* 只看“标签自己”的速度，不再看相对距离变化：
+     车自己往人身上走也会让距离变小，如果拿相对距离判“人还在走”，
+     车会永远认为目标在动，到了跟前也不肯停。 */
+  bool targetMoving = uwbLost || (g_predConf > 0 &&
+                       (fabsf(g_tagVd) > 0.08f || fabsf(g_tagVa) > 6.0f));
   float holdBand    = fmaxf(P_band, 0.03f);
 
   /* 到点判定只看“距离死区 + 标签是否真的在动”，不再看航向误差：
@@ -4759,9 +4767,6 @@ static void uwbPoll() {
       if (ang < -180 || ang > 180) continue;
 
       float nd = dist / 100.0f;
-      /* 距离有意变化 >1.5cm 说明人还在走；跟随距离环用它决定“允许最低爬行”
-         还是“真的到点可以停”。单帧噪声不会触发。 */
-      if (fabsf(nd - g_uwbD) > 0.015f) g_uwbMoveMs = millis();
       g_uwbD = nd;
       g_uwbA = ang;
       g_uwbOk = true;
