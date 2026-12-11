@@ -981,7 +981,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-11r4 · fw v12.69</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-11r5 · fw v12.70</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -2305,7 +2305,7 @@ $('gmapClear').onclick = ()=>{
 
 /* ================= HUD ================= */
 function carOnline(){
-  return S.link && S.lastRx > 0 && (Date.now() - S.lastRx) < 2500;
+  return S.link && S.lastRx > 0 && (Date.now() - S.lastRx) < 4000;
 }
 
 /* 连接胶囊：一个控件同时表达 broker/车 状态与连接操作 */
@@ -2322,7 +2322,7 @@ function refreshConn(){
 let wasCarOn = false;
 function hud(){
   const carOn = carOnline();
-  if(wasCarOn && !carOn) log('车端离线（超 2.5 s 未上报）');
+  if(wasCarOn && !carOn) log('车端离线（超 4 s 未上报）');
   if(!wasCarOn && carOn) log('车端已上线');
   wasCarOn = carOn;
 
@@ -2559,7 +2559,7 @@ function onStateText(txt){
      不能拿上一段的发送时刻算时延，否则会显示成 3s、5s 的假延迟。 */
   if(S.lastPubAt){
     const age = Date.now() - S.lastPubAt;
-    S.lag = age < 2500 ? Math.min(9999, age) : 0;
+    S.lag = age < 4000 ? Math.min(9999, age) : 0;
   }
   if(!S.live){ S.live = true; log('收到车端数据，切换到真车'); }
   /* 兼容三种格式：key=value、JSON、旧的 L=.. R=.. */
@@ -2871,9 +2871,8 @@ function publish(){
   }
   if(S.mode === 'remote') return;   /* 遥控由下面的 remoteTxTick 定时发，不受 rAF 卡顿影响 */
   const now = performance.now();
-  /* v12.69：遥控下行从 10Hz 降到 5Hz。4G 模块是半双工 AT 通道，
-     10Hz velp 和海量上行抢队列，实测会出现 2.5s 收不到任何指令。
-     5Hz 对 20ms 车端控制环足够，链路压力直接减半。 */
+  /* v12.70：遥控下行 5Hz。4G 模块是半双工 AT 通道，10Hz velp 和海量上行抢队列，
+     实测会出现 2.5s 收不到任何指令；固件同时把遥控行驶中的 test/log 全关。 */
   if(now - lastPub < 200){ return; }
   lastPub = now;
   /* 空闲控制台闭嘴：没在运行的窗口不再每 100ms 发 "0,0"，
