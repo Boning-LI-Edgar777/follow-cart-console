@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.67：遥控看门狗放宽、磁力计原值、台架走正式链）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.68：上行限流、遥控看门狗、磁力计原值）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -66,6 +66,7 @@ static char    g_logQ[LOG_Q_LINES][LOG_Q_LEN];
 static uint8_t g_logHead = 0;          /* 下一行写到哪 */
 static uint8_t g_logTail = 0;          /* 下一行从哪发 */
 static uint32_t g_logQuietUntil = 0;   /* 台架 M/C/K 时短暂静默周期日志 */
+static uint32_t g_lastVelpLog = 0;     /* 遥控 velp 日志限速：2 行/秒，避免刷爆 test/log */
 
 static inline bool logQuiet() {
   return (int32_t)(millis() - g_logQuietUntil) < 0;
@@ -112,17 +113,18 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.68 2026-12-11  遥控长按不再把 4G 上行塞爆：
+                      ① 全量 test/state JSON 默认关闭（约 1KB/条，长按时最占带宽）；
+                      ② 紧凑 state 从 350ms 降到 500ms（2 次/秒，控制台够用）；
+                      ③ test/log 从 60ms 降到 200ms；[VELP] 日志限到 2 行/秒；
+                      ④ 只保留真正需要的上行，避免 4G 模块队列积压后断线。
    v12.67 2026-12-11  遥控按住不再被 1.5s 看门狗误停：
                       ① 4G 状态上报/信号抖动会让两条 velp 偶尔超过 1.5s；
                       ② 遥控看门狗放宽到 2.5s，丢链仍然安全停车；
                       ③ 超时日志带上实际间隔和门限，便于区分“真丢链”和“网络抖”。
-   v12.66 2026-12-11  正式紧凑状态补磁力计原始值，测试页不再靠全量 JSON：
-                      ① 紧凑 state 增加 mb/mr/mz/ms（|B|、原始角、零偏、符号）；
-                      ② 测试页直接解析这四个字段，断掉全量 JSON 也能显示；
-                      ③ K 的零偏仍写 Flash，重启/重烧后方向基准保持。
    ======================================================================== */
 
-#define FW_VER "v12.67 遥控看门狗"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.68 上行限流"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -172,6 +174,12 @@ static float P_accDnF = 2.00f;                 /* 跟随：减速 m/s² */
 
 /* 状态上报：控制阶段建议 0，避免和接收抢模块队列；调试时可改 1 */
 #define PUB_STATE 1
+/* 遥控长按时最怕“上行把 4G 模块塞死”：紧凑 state 2 次/秒就够控制台；
+   全量测试 JSON 默认关掉（测试页已经能从紧凑 state 拿到磁力计四项），
+   串口日志 5 行/秒封顶。 */
+#define PUB_STATE_MS 500
+#define PUB_TEST_STATE 0
+#define PUB_TEST_LOG_MS 200
 
 /* 编码器 */
 #define USE_ENCODER 1
@@ -1929,7 +1937,7 @@ static void publishState(uint32_t now) {
   (void)now;
   return;
 #endif
-  if (!g_ready || now - g_lastPub < 350) return;
+  if (!g_ready || now - g_lastPub < PUB_STATE_MS) return;
   g_lastPub = now;
 
   char msg[620];      /* v12.60 百分比 + 短时预测点 */
@@ -1939,7 +1947,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,mb=%.1f,mr=%.1f,mz=%.1f,ms=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1267,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1268,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -1965,6 +1973,10 @@ static void publishState(uint32_t now) {
 /* 全量测试遥测：和正式紧凑 state 同时发，测试页用。
    正式控制台继续读 /state，不受影响。 */
 static void publishTestState(uint32_t now) {
+#if !PUB_TEST_STATE
+  (void)now;
+  return;                 /* 默认关：全量 JSON 太长，长按遥控时会把 4G 上行塞爆 */
+#endif
   if (!g_ready || now - g_lastPubTest < 500) return;
   g_lastPubTest = now;
 
@@ -2006,12 +2018,12 @@ static void publishTestState(uint32_t now) {
 }
 
 /* 把 USB 串口日志的一行发到 test/log。
-   每 60ms 最多发一行，绝不把连发日志塞爆 4G；队列满时丢最旧行。
+   每 200ms 最多发一行，绝不把连发日志塞爆 4G；队列满时丢最旧行。
    注意：这个函数本身不能再用 DBG 打印，否则会自己抄自己。 */
 static uint32_t g_lastLogPub = 0;
 static void publishSerialLog(uint32_t now) {
   if (!g_ready || g_logHead == g_logTail) return;
-  if (now - g_lastLogPub < 60) return;
+  if (now - g_lastLogPub < PUB_TEST_LOG_MS) return;
   g_lastLogPub = now;
 
   char line[LOG_Q_LEN];
@@ -3431,8 +3443,13 @@ static void onMqttMessage(const String& payload) {
     g_stopPending = false;
     if (g_mode == MODE_STOP) g_mode = MODE_REMOTE;
     setTargetPct(lp, rp);
-    if (!logQuiet()) DBG.printf("[VELP] 左 %.0f%% 右 %.0f%%（%.3f / %.3f m/s）\n",
-               lp, rp, pctToMps(lp), pctToMps(rp));
+    /* 遥控长按时网页 10 次/秒发 velp；日志只留 2 次/秒，
+       否则 test/log 自己就把 4G 上行占满了。 */
+    if (!logQuiet() && millis() - g_lastVelpLog >= 500) {
+      g_lastVelpLog = millis();
+      DBG.printf("[VELP] 左 %.0f%% 右 %.0f%%（%.3f / %.3f m/s）\n",
+                 lp, rp, pctToMps(lp), pctToMps(rp));
+    }
     return;
   }
 
