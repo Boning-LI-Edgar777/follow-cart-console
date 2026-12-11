@@ -1928,7 +1928,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1262,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1263,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -4689,5 +4689,6 @@ static void tickAll() {
  *   MCONNECT 被拒     → CLIENT_ID 撞了（换一个），或 broker 要鉴权
  * 连续 3 轮失败后会静默，只保留台架命令；连上时会打印 ">>> MQTT 就绪 <<<"。
  */
+
 
 
