@@ -473,10 +473,11 @@ static uint8_t  g_rejRun    = 0;              /* 连续被判野值的帧数（�
    目的：人还在走时，先按最近 0.2~0.5s 的速度把下一步位置往前推，
    距离环/航向环提前动作，避免“等误差出来再追”造成一顿一顿。
    只做 0.3~0.6s 的短预测，不做地图/SLAM；UWB 丢帧或野值多时自动退回当前值。 */
-static float    g_tagVd    = 0;      /* 标签距离变化率 m/s（正=远离）*/
+static float    g_tagVd    = 0;      /* 标签自身径向速度 m/s（已扣掉车体运动，正=远离）*/
 static float    g_tagVa    = 0;      /* 标签相对方位变化率 °/s（正=向左）*/
 static float    g_predD    = 0;      /* 预测距离 m */
 static float    g_predA    = 0;      /* 预测方位 ° */
+static float    g_predVdRel = 0;     /* 预测用的相对径向速度 m/s（标签速度 - 车体视线速度）*/
 static uint8_t  g_predConf = 0;      /* 0~100，预测可信度 */
 static float    g_lastTagD = 0;      /* 上一有效帧的融合距离 */
 static float    g_lastTagA = 0;      /* 上一有效帧的融合角度 */
@@ -3010,12 +3011,18 @@ static void uwbFuse(float dt, bool fresh) {
   uint32_t ageU = millis() - g_uwbLastMs;
   if (g_fInit && ageU < 500 && !g_unstable) {
     g_predConf = (ageU < 220) ? 100 : 60;
-    float leadD = constrain(g_tagVd * P_predT, -0.60f, 0.60f);
+    /* 预测的是“车和目标之间的相对距离”，所以这里用相对速度：
+       标签自己的速度减去车体沿视线的速度。两者同速跟走时相对速度≈0，
+       不会因为“人和车都在走”就误以为距离会继续拉大。 */
+    float cartRadNow = 0.5f * (g_spdL + g_spdR) * cosf(g_aEst * DEG2RAD);
+    g_predVdRel = g_tagVd - cartRadNow;
+    float leadD = constrain(g_predVdRel * P_predT, -0.60f, 0.60f);
     float leadA = constrain(g_tagVa * P_predT, -35.0f, 35.0f);
     g_predD = constrain(g_dEst + leadD, 0.15f, 8.0f);
     g_predA = wrap180(g_aEst + leadA);
   } else {
     g_predConf = 0;
+    g_predVdRel = 0;
     g_predD = g_dEst;
     g_predA = g_aEst;
   }
@@ -3170,8 +3177,8 @@ static void followStep(float dt) {
     DBG.printf("[SPD] e=%.2f v=%.3f | 目标 %.3f/%.3f | 实测 %.3f/%.3f | 占空比 %.0f/%.0f%% | 设定 %.2f 限速 %.2f\n",
                e, v, g_vTgt[0], g_vTgt[1], g_vNow[0], g_vNow[1],
                g_duty[0] * 100.0f, g_duty[1] * 100.0f, P_vMax, P_vCap);
-    DBG.printf("[PRED] d=%.2f a=%+.1f vd=%+.2f va=%+.0f -> pd=%.2f pa=%+.1f conf=%u | 用于 d=%.2f a=%+.1f\n",
-               g_dEst, g_aEst, g_tagVd, g_tagVa, g_predD, g_predA,
+    DBG.printf("[PRED] d=%.2f a=%+.1f vd=%+.2f vr=%+.2f va=%+.0f -> pd=%.2f pa=%+.1f conf=%u | 用于 d=%.2f a=%+.1f\n",
+               g_dEst, g_aEst, g_tagVd, g_predVdRel, g_tagVa, g_predD, g_predA,
                (unsigned)g_predConf, dCtrl, aCtrl);
   }
 }
