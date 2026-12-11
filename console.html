@@ -923,6 +923,8 @@ footer kbd{
           <input type="range" id="p19" min="0.10" max="0.80" step="0.01" value="0.30"></div>
         <div class="prow"><div class="lbl"><span>基站-标签高度差</span><b><span id="p11v">0.50</span> m</b></div>
           <input type="range" id="p11" min="0" max="1.2" step="0.05" value="0.5"></div>
+        <div class="prow"><div class="lbl"><span>预测提前量 — 大=更提前，小=更稳</span><b><span id="p20v">0.45</span> s</b></div>
+          <input type="range" id="p20" min="0.15" max="0.80" step="0.05" value="0.45"></div>
         <div class="prow"><div class="lbl"><span>最大角速度</span><b><span id="p5v">0.9</span> rad/s</b></div>
           <input type="range" id="p5" min="0.3" max="2" step="0.1" value="0.9"></div>
         <div class="prow"><div class="lbl"><span>距离死区</span><b><span id="p6v">0.18</span> m</b></div>
@@ -960,7 +962,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-11r · fw v12.59</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-11s · fw v12.60</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -979,7 +981,7 @@ const CAR = { B:0.48, L:0.45, W:0.35, VMAX:0.450, TAU:0.12, DEAD:0.04 };
 /* v12.59：100% = 两轮共用的真实满速；车端遥测 v100 会覆盖它 */
 let SPEED100 = 0.305;
 const P = { dSet:1.5, kpD:2.00, kpTh:0.55, vPct:100, vMax:0.305, wMax:1.10, dbD:0.18, dbA:6, fov:360, noise:3.4, hgt:0.5,
-            avTrig:0.30, avRel:0.40, avRev:0.10, avSide:0.15, avSteer:0.30, turnR:0.22, band:0.08, cap:0.305, capPct:100 };
+            avTrig:0.30, avRel:0.40, avRev:0.10, avSide:0.15, avSteer:0.30, turnR:0.22, band:0.08, cap:0.305, capPct:100, predT:0.45 };
 
 function syncVMax(){
   const raw = P.vPct * 0.01 * SPEED100;
@@ -2674,6 +2676,7 @@ function sendCfg(){
     if(vc !== lastVC){ lastVC = vc; cli.publish(TOPIC_CMD, vc); log('全车限速 → ' + Math.round(P.capPct) + '%（' + P.cap.toFixed(3) + ' m/s）'); }
     if(v !== lastCfg){ lastCfg = v; cli.publish(TOPIC_CMD, v); }
     cli.publish(TOPIC_CMD, vp);   /* 100% = 车端 g_v100；cfg 里的 m/s 只是兼容旧页面 */
+    cli.publish(TOPIC_CMD, `pred=${P.predT.toFixed(2)}`);   /* 短时预测提前量，0.15~0.80s */
     if(a !== lastAvd) { lastAvd = a; cli.publish(TOPIC_CMD, a); log('避障参数已下发'); }
     else if(v === lastCfg) { log('参数已下发'); }
   }, 400);
@@ -3267,6 +3270,7 @@ const PARAM_MAP = [
   ['p8','p8v', v=>{ P.noise=v; },      v=>v.toFixed(1)],
   ['p9','p9v', v=>{ P.fov=v; },        v=>v.toFixed(0)],
   ['p11','p11v', v=>{ P.hgt=v; },      v=>v.toFixed(2)],
+  ['p20','p20v', v=>{ P.predT=v; },    v=>v.toFixed(2)],
   ['p12','p12v', v=>{ P.avTrig=v; },   v=>v.toFixed(2)],
   ['p13','p13v', v=>{ P.avRel=v; },    v=>v.toFixed(2)],
   ['p14','p14v', v=>{ P.avRev=v/100*SPEED100; }, v=>Math.round(v)+'%'],

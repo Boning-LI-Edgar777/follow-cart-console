@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.59：百分比控制/显示、连续跟随、UWB 短丢保持）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.60：短时轨迹预测、百分比控制/显示、连续跟随）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -316,9 +316,15 @@ v12.59 2026-12-11  页面/控制/遥测统一百分比（100%=两轮共用的真
                    ③ 新增 vp=百分比 跟随限速，cfg 第4位仍收 m/s 兼容旧页面；
                    ④ 新增 H 台架：0→100% 占空比阶跃，测 t90，取 a0/2 临时写入跟随加速；h [秒] 满速测试支持短场地；
                    ⑤ 页面显示“速度%”与“真实占空比%”两列，直行/后退同目标、转弯差速。
+v12.60 2026-12-11  短时轨迹预测（只用现有 UWB/MPU/编码器/超声波，不加硬件）：
+                   ① 连续有效 UWB 帧学标签径向速度 vd、相对角速度 va，扣除车体自身转身；
+                   ② 预测 0.45s 后的距离/角度，距离环和航向环提前动作，减少“误差出来再追”；
+                   ③ 预测可信度 pv：UWB 刚丢/野值多时自动退回融合值，绝不拿旧速度硬外推；
+                   ④ 遥测新增 pd/pa/pv，测试页显示预测点；串口新增 [PRED] 审计行；
+                   ⑤ MQTT `pred=秒,角度比例`、串口 `P ... 预测秒 角度比例` 可在线调。
     ======================================================================== */
 
-#define FW_VER "v12.59 百分比"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.60 预测跟随"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
@@ -464,6 +470,20 @@ static float    g_lastUwbA  = -999.0f;        /* 上一帧 UWB 角度（符号�
 static float    g_dGyroAcc  = 0;              /* 两帧之间陀螺积分出来的角度变化 ° */
 static uint8_t  g_rejRun    = 0;              /* 连续被判野值的帧数（≥4 → 硬回拉） */
 
+/* ---------------- 短时轨迹预测（只多用现有 UWB/陀螺，不加硬件）----------------
+   目的：人还在走时，先按最近 0.2~0.5s 的速度把下一步位置往前推，
+   距离环/航向环提前动作，避免“等误差出来再追”造成一顿一顿。
+   只做 0.3~0.6s 的短预测，不做地图/SLAM；UWB 丢帧或野值多时自动退回当前值。 */
+static float    g_tagVd    = 0;      /* 标签距离变化率 m/s（正=远离）*/
+static float    g_tagVa    = 0;      /* 标签相对方位变化率 °/s（正=向左）*/
+static float    g_predD    = 0;      /* 预测距离 m */
+static float    g_predA    = 0;      /* 预测方位 ° */
+static uint8_t  g_predConf = 0;      /* 0~100，预测可信度 */
+static float    g_lastTagD = 0;      /* 上一有效帧的融合距离 */
+static float    g_lastTagA = 0;      /* 上一有效帧的融合角度 */
+static uint32_t g_lastTagMs = 0;     /* 上一有效帧时刻 */
+static float    g_tagGyroAcc = 0;    /* 距上一有效帧累计的陀螺转角，算标签自身角速度时扣掉 */
+
 static float    g_sonar[3] = {9, 9, 9};   /* 平滑后的距离 m；无效时=9，判断必须配合 g_sOk */
 static bool     g_sOk[3]   = {false, false, false};  /* ★ 有效标志：9.0 不再直接参与避障判断 */
 /* 每路自己的 3 格历史 + 自己的写指针（v12.24 修过共用写指针的致命 bug，勿回退）。
@@ -537,6 +557,11 @@ static bool     g_avFast = false;   // 避障动作中：斜坡改用 AV_ACC_MPS
    一起放在 PART 5b 开头 —— 门限只有一套，就近定义，免得两处各写一个数。 */
 static float    P_turnR  = 0.22f;   // 最小转弯半径 m（越小转得越急）
 static float    P_band   = 0.08f;   // 跟随停车圈 m：|距离误差| 小于它才停
+/* 短时轨迹预测：往前看多久、预测角度用多少比例。
+   0.45s 对应 UWB 20Hz 的两三帧，既能提前又不会把噪声放大；
+   调大更“提前”，调小更稳。可用 MQTT `pred=0.45,0.65` 在线改。 */
+static float    P_predT     = 0.45f;
+static float    P_predAGain = 0.65f;
 
 /* 角度死区：目标几乎在正前方时不做任何修正。
    没有它，UWB 角度在 0° 附近抖 ±2° 就会让车左右来回拧。 */
@@ -2088,15 +2113,16 @@ static void publishState(uint32_t now) {
   if (!g_ready || now - g_lastPub < 350) return;
   g_lastPub = now;
 
-  char msg[560];      /* v12.59 追加 v100 百分比基准，留余量防截断 */
+  char msg[620];      /* v12.60 百分比 + 短时预测点 */
   float cmdL = constrain(g_tgtL * MAX_SPEED_MPS, -P_vCap, P_vCap);
   float cmdR = constrain(g_tgtR * MAX_SPEED_MPS, -P_vCap, P_vCap);
   int  sk   = (g_sOk[0] ? 1 : 0) | (g_sOk[1] ? 2 : 0) | (g_sOk[2] ? 4 : 0);
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1259,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
-           "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f",
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1260,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
+           "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
            g_fInit ? g_dEst : g_uwbD,        /* 上报融合值：车"以为"的距离 */
@@ -2107,7 +2133,8 @@ static void publishState(uint32_t now) {
            g_gpsLat, g_gpsLon, g_gpsFix ? 1 : 0, (int)g_gpsSat,
            (int)avStateCode(), (int)g_navEnd, g_gpsCog, g_gpsSpd,
            g_mpuOk ? 1 : 0, g_gyroZ, g_gyroBias,
-           cmdL, cmdR, g_sonar[0], g_sonar[1], g_sonar[2], sk, g_v100);
+           cmdL, cmdR, g_sonar[0], g_sonar[1], g_sonar[2], sk, g_v100,
+           g_fInit ? g_predD : g_uwbD, g_fInit ? g_predA : g_uwbA, (unsigned)g_predConf);
   String c = String("AT+MPUB=\"") + TOPIC_STATE + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[PUB] %s\n", c.c_str()); }
   sendAt(c);
@@ -2129,7 +2156,7 @@ static void publishTestState(uint32_t now) {
            "\"enc\":{\"l\":%.3f,\"r\":%.3f,\"tl\":%.3f,\"tr\":%.3f,\"d\":[%.2f,%.2f],"
            "\"odo\":[%.1f,%.1f],\"s\":%.2f},"
            "\"uwb\":{\"ok\":%d,\"d\":%.2f,\"a\":%.1f,\"f\":%lu,\"g\":%u,\"b\":%u,"
-           "\"age\":%lu,\"fd\":%.2f,\"fa\":%.1f},"
+           "\"age\":%lu,\"fd\":%.2f,\"fa\":%.1f,\"pd\":%.2f,\"pa\":%.1f,\"pv\":%u},"
            "\"gnss\":{\"fix\":%d,\"src\":%d,\"mode\":%d,\"sat\":%d,\"gps\":%d,\"glo\":%d,\"bds\":%d,"
            "\"hdop\":%.1f,\"la\":%.6f,\"lo\":%.6f,\"cog\":%.1f,\"spd\":%.2f,\"age\":%lu},"
            "\"nav\":{\"d\":%.2f,\"ne\":%d},\"v100\":%.3f,\"av\":%d}",
@@ -2145,6 +2172,7 @@ static void publishTestState(uint32_t now) {
            (unsigned)g_uwbGood, (unsigned)g_uwbBad,
            (unsigned long)(g_uwbLastMs ? now - g_uwbLastMs : 0),
            g_fInit ? g_dEst : g_uwbD, g_fInit ? g_aEst : g_uwbA,
+           g_fInit ? g_predD : g_uwbD, g_fInit ? g_predA : g_uwbA, (unsigned)g_predConf,
            g_gpsFix ? 1 : 0, (int)g_gpsSrc, (int)g_gpsMode, (int)g_gpsSat,
            (int)g_gpsGpsN, (int)g_gpsGloN, (int)g_gpsBdsN,
            g_gpsHdop, g_gpsLat, g_gpsLon, g_gpsCog, g_gpsSpd,
@@ -2867,6 +2895,9 @@ static void uwbFuse(float dt, bool fresh) {
       g_aEst = g_uwbA; g_dEst = g_uwbD; g_fInit = true;
       g_uwbGood = 1; g_uwbBad = 0;
       g_lastUwbA = g_uwbA; g_dGyroAcc = 0; g_rejRun = 0;
+      g_tagVd = 0; g_tagVa = 0;
+      g_lastTagD = g_dEst; g_lastTagA = g_aEst; g_lastTagMs = millis();
+      g_tagGyroAcc = 0;
     }
     return;
   }
@@ -2881,6 +2912,8 @@ static void uwbFuse(float dt, bool fresh) {
   float dA = -g_yawF * dt / DEG2RAD;
   g_aEst = wrap180(g_aEst + dA);
   g_dGyroAcc += dA;                     /* 累积到下一帧，供一致性监视对比 */
+  g_tagGyroAcc += dA;                   /* 跨帧累积：中途有野值帧也不丢陀螺量 */
+  float dG = g_dGyroAcc;                /* 两帧之间陀螺造成的角度变化，后面预测标签自身角速度要用 */
 
   if (!fresh) return;                   /* 没新帧，不纠偏 */
 
@@ -2893,7 +2926,6 @@ static void uwbFuse(float dt, bool fresh) {
      那就得把 ② 的减号改回加号。不自动翻，避免把方向越翻越乱。 */
   if (g_lastUwbA > -900.0f) {
     float dU = wrap180(g_uwbA - g_lastUwbA);
-    float dG = g_dGyroAcc;
     if (fabsf(dU) > 2.0f && fabsf(dG) > 2.0f) {
       if (dU * dG > 0.0f) { if (g_signBad  < 99) g_signBad++;  g_signGood = 0; }
       else                { if (g_signGood < 99) g_signGood++; g_signBad  = 0; }
@@ -2907,6 +2939,7 @@ static void uwbFuse(float dt, bool fresh) {
   g_lastUwbA = g_uwbA;
   g_dGyroAcc = 0;
 
+  bool goodFrame = false, reacquired = false;
   if (fabsf(ra) > UWB_GATE_A) {         /* 单帧跳 >25°：多径、擦身而过的人 */
     if (g_uwbBad < 60000) g_uwbBad++;
     if (++g_rejRun >= 4) {
@@ -2917,6 +2950,7 @@ static void uwbFuse(float dt, bool fresh) {
       g_dEst += 0.50f * (g_uwbD - g_dEst);
       g_rejRun = 0;
       if (g_uwbGood < 60000) g_uwbGood++;
+      reacquired = true;                /* 估计算被硬回拉，这一帧不能拿来学速度 */
       DBG.printf("[ANG] 连续 4 帧被判野值（偏 %.0f°）→ 判定估计跑飞，硬回拉到 UWB %.0f°\n",
                  ra, g_uwbA);
     }
@@ -2930,10 +2964,56 @@ static void uwbFuse(float dt, bool fresh) {
     else if (ar >  6.0f) kc = 0.40f;
     g_aEst = wrap180(g_aEst + kc * ra);
     g_dEst += 0.45f * (g_uwbD - g_dEst);
+    goodFrame = true;
+  }
+
+  /* ---- ③d 学“人往哪走”：用相邻有效帧的融合值差分 ----
+     距离差分就是径向速度；角度差分先减掉 dG（车体自己转的那部分），
+     剩下的才是标签相对车头的角速度。只做低通，不做大预测，防止噪声被放大。 */
+  uint32_t nowU = millis();
+  if (reacquired) {
+    g_tagVd = 0; g_tagVa = 0;
+    g_lastTagD = g_dEst; g_lastTagA = g_aEst; g_lastTagMs = nowU;
+    g_tagGyroAcc = 0;
+  } else if (goodFrame) {
+    if (g_lastTagMs && nowU > g_lastTagMs) {
+      float dtU = (nowU - g_lastTagMs) / 1000.0f;
+      if (dtU > 0.02f && dtU < 0.60f) {
+        float vd = (g_dEst - g_lastTagD) / dtU;
+        float va = wrap180((g_aEst - g_lastTagA) - g_tagGyroAcc) / dtU;
+        /* 人正常走 0~2m/s、转身 0~240°/s；超了就是野值/帧间隔异常，不要学 */
+        if (fabsf(vd) < 2.0f && fabsf(va) < 240.0f) {
+          g_tagVd += 0.35f * (vd - g_tagVd);
+          g_tagVa += 0.35f * (va - g_tagVa);
+        } else {
+          g_tagVd *= 0.50f; g_tagVa *= 0.50f;
+        }
+      } else {
+        g_tagVd = 0; g_tagVa = 0;       /* 帧间隔太长，旧速度不能再用 */
+      }
+    }
+    g_lastTagD = g_dEst; g_lastTagA = g_aEst; g_lastTagMs = nowU;
+    g_tagGyroAcc = 0;
   }
 
   g_unstable = ((uint32_t)g_uwbBad * 4u > (uint32_t)g_uwbGood + g_uwbBad);
   if ((uint32_t)g_uwbGood + g_uwbBad > 3000) { g_uwbGood >>= 1; g_uwbBad >>= 1; }
+
+  /* ---- ③e 生成 0.45s 后的预测点 ----
+     只在“刚收到帧、且信号不差”时给高可信度；帧一断就退回当前值并降可信度，
+     绝不拿旧速度一直外推。预测距离/角度都限幅，防止一帧噪声把目标甩出去。 */
+  uint32_t ageU = millis() - g_uwbLastMs;
+  if (g_fInit && ageU < 500 && !g_unstable) {
+    g_predConf = (ageU < 220) ? 100 : 60;
+    float leadD = constrain(g_tagVd * P_predT, -0.60f, 0.60f);
+    float leadA = constrain(g_tagVa * P_predT, -35.0f, 35.0f);
+    g_predD = constrain(g_dEst + leadD, 0.15f, 8.0f);
+    g_predA = wrap180(g_aEst + leadA);
+  } else {
+    g_predConf = 0;
+    g_predD = g_dEst;
+    g_predA = g_aEst;
+  }
 }
 
 /* ==================== 跟随一步（20ms 调用一次）==================== */
@@ -2982,11 +3062,23 @@ static void followStep(float dt) {
        · 人在走（1.5cm 内有过距离变化）或航向误差 >3° → 至少给 P_vMin 爬行；
        · 人真的静止且已在死区 → 才允许 v=0（否则会永远顶着人走）。
      方向修正始终靠左右轮差速，不靠停车。 */
-  float dh = sqrtf(fmaxf(0.01f, g_dEst * g_dEst - P_hgt * P_hgt));
+  /* ---- 预测点：只用短时速度，不改变“到点/避障”的停车条件 ----
+     人往远处走：预测距离先变大，速度提前加上去；
+     人横向走/转身：预测角度先偏，差速提前修，不会等误差出来再追。
+     可信度低（UWB 刚丢/野值多）就退回融合值，绝不拿旧速度硬外推。 */
+  float dCtrl = g_dEst, aCtrl = g_aEst;
+  if (g_predConf > 0) {
+    float predK = ((g_predConf >= 80) ? 1.0f : 0.5f) * P_predAGain;
+    dCtrl += predK * (g_predD - g_dEst);
+    aCtrl = wrap180(g_aEst + predK * wrap180(g_predA - g_aEst));
+  }
+
+  float dh = sqrtf(fmaxf(0.01f, dCtrl * dCtrl - P_hgt * P_hgt));
   float e  = dh - P_dSet;
 
   float v = constrain(P_kpD * e, -P_vMax, P_vMax);
-  bool targetMoving = (millis() - g_uwbMoveMs < 700);
+  bool targetMoving = (millis() - g_uwbMoveMs < 700) ||
+                      (g_predConf > 0 && (fabsf(g_tagVd) > 0.12f || fabsf(g_tagVa) > 8.0f));
   bool needTurn     = (fabsf(g_aEst) > 3.0f);
   float holdBand    = fmaxf(P_band, 0.03f);
 
@@ -3026,7 +3118,7 @@ static void followStep(float dt) {
   /* 死区：装了陀螺仪、角度估计干净，就把死区收窄到 1.2°。
      这是"走直线"的关键 —— 死区越大，车就越会沿一条歪 1~2° 的斜线走。 */
   float angDb = g_mpuOk ? 1.2f : ANG_DB_DEG;
-  float ae = g_aEst;
+  float ae = aCtrl;
   if (fabsf(ae) < angDb) ae = 0;
   else ae -= (ae > 0 ? angDb : -angDb);
 
@@ -3067,6 +3159,9 @@ static void followStep(float dt) {
     DBG.printf("[SPD] e=%.2f v=%.3f | 目标 %.3f/%.3f | 实测 %.3f/%.3f | 占空比 %.0f/%.0f%% | 设定 %.2f 限速 %.2f\n",
                e, v, g_vTgt[0], g_vTgt[1], g_vNow[0], g_vNow[1],
                g_duty[0] * 100.0f, g_duty[1] * 100.0f, P_vMax, P_vCap);
+    DBG.printf("[PRED] d=%.2f a=%+.1f vd=%+.2f va=%+.0f -> pd=%.2f pa=%+.1f conf=%u | 用于 d=%.2f a=%+.1f\n",
+               g_dEst, g_aEst, g_tagVd, g_tagVa, g_predD, g_predA,
+               (unsigned)g_predConf, dCtrl, aCtrl);
   }
 }
 
@@ -3343,6 +3438,17 @@ static void onMqttMessage(const String& payload) {
       DBG.printf("[AVD] 触发=%.2f 退到=%.2f 后退=%.2fm/s | 侧最小=%.2f 转向=%.2frad/s\n",
                  P_avTrig, P_avRel, P_avRev, P_avSide, P_avSteer);
     }
+    return;
+  }
+
+  /* --- 短时预测参数：pred=预测秒[,角度融合比例]（100% 仍由 g_v100 管）--- */
+  if (s.startsWith("pred=")) {
+    int cm = s.indexOf(',', 5);
+    float t = (cm < 0) ? s.substring(5).toFloat() : s.substring(5, cm).toFloat();
+    float g = (cm < 0) ? P_predAGain : s.substring(cm + 1).toFloat();
+    P_predT = constrain(t, 0.10f, 0.90f);
+    P_predAGain = constrain(g, 0.0f, 1.0f);
+    DBG.printf("[PRED] 预测 %.2fs 角度融合 %.2f（越小越稳，越大越提前）\n", P_predT, P_predAGain);
     return;
   }
 
@@ -4268,6 +4374,7 @@ static void handleBenchCmd(String s) {
     DBG.println();
     DBG.printf("  跟随  dSet=%.2f kpD=%.2f kpTh=%.2f vMax=%.2f wMax=%.2f band=%.2f wD=%.2f\n",
                   P_dSet, P_kpD, P_kpTh, P_vMax, P_wMax, P_band, P_wD);
+    DBG.printf("  预测  %.2f s  角度比例 %.2f  可信 %u%%\n", P_predT, P_predAGain, (unsigned)g_predConf);
     DBG.println("==================================");
     return;
   }
@@ -4387,10 +4494,10 @@ static void handleBenchCmd(String s) {
     setVW(rest.substring(0, sp).toFloat(), rest.substring(sp + 1).toFloat());
     return;
   }
-  if (c == 'P') {                     /* 原地调参：P <目标距离m> <最大速度m/s> [kpD] [kpTh] [融合系数] */
-    float p1 = 0, p2 = 0, p3 = 0, p4 = 0, p5 = 0;
-    int n = sscanf(s.c_str(), "P %f %f %f %f %f", &p1, &p2, &p3, &p4, &p5);
-    if (n < 2) { DBG.println("用法: P 0.8 0.10      或  P 0.8 0.10 1.2 0.8 0.18"); return; }
+  if (c == 'P') {                     /* 原地调参：P <目标距离m> <最大速度m/s> [kpD] [kpTh] [融合系数] [预测秒] [预测角度比例] */
+    float p1 = 0, p2 = 0, p3 = 0, p4 = 0, p5 = 0, p6 = 0, p7 = 0;
+    int n = sscanf(s.c_str(), "P %f %f %f %f %f %f %f", &p1, &p2, &p3, &p4, &p5, &p6, &p7);
+    if (n < 2) { DBG.println("用法: P 0.8 0.10      或  P 0.8 0.10 1.2 0.8 0.18 0.45 0.65"); return; }
     P_dSet = constrain(p1, 0.30f, 3.00f);
     P_vMax = constrain(p2, 0.03f, MAX_SPEED_MPS);
     P_vPct = constrain(mpsToPct(P_vMax), 1.0f, 100.0f);
@@ -4398,9 +4505,11 @@ static void handleBenchCmd(String s) {
     if (n >= 3) P_kpD  = constrain(p3, 0.20f, 3.00f);
     if (n >= 4) P_kpTh = constrain(p4, 0.20f, 2.00f);
     if (n >= 5) P_kc   = constrain(p5, 0.08f, 0.50f);
+    if (n >= 6) P_predT     = constrain(p6, 0.10f, 0.90f);
+    if (n >= 7) P_predAGain = constrain(p7, 0.0f, 1.0f);
     g_fInit = false; g_moving = false; setTarget(0, 0);   /* 改完重新起算，别拿旧误差冲 */
-    DBG.printf("[跟随] dSet=%.2f m  vMax=%.2f m/s  kpD=%.2f  kpTh=%.2f  kc=%.2f\n",
-                  P_dSet, P_vMax, P_kpD, P_kpTh, P_kc);
+    DBG.printf("[跟随] dSet=%.2f m  vMax=%.2f m/s  kpD=%.2f  kpTh=%.2f  kc=%.2f  预测=%.2fs/%.2f\n",
+                  P_dSet, P_vMax, P_kpD, P_kpTh, P_kc, P_predT, P_predAGain);
     return;
   }
   DBG.println("不认识的命令 —— 发 i 看命令表（常用：g v a b F s p u G S D P）");

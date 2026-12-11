@@ -314,6 +314,8 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
           <div><dt>好帧 / 坏帧</dt><dd><b id="uwbFrames">—</b></dd></div>
           <div><dt>融合距离</dt><dd><b id="uwbFd">—</b> m</dd></div>
           <div><dt>融合角度</dt><dd><b id="uwbFa">—</b> °</dd></div>
+          <div><dt>预测点</dt><dd><b id="uwbPd">—</b> m / <b id="uwbPa">—</b> °</dd></div>
+          <div><dt>预测可信</dt><dd><b id="uwbPv">—</b> %</dd></div>
         </dl>
         <div class="sonar-row" style="grid-template-columns:48px 1fr 46px;margin-top:10px"><span class="name">质量</span><span class="track"><i id="uwbQualityBar"></i></span><span class="val" id="uwbQuality">—</span></div>
       </div>
@@ -355,7 +357,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   <details class="help">
     <summary>接入说明 / 主题与固件</summary>
     <div>
-      车端合并固件：<code>ESP32固件_v12.59_百分比.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      车端合并固件：<code>ESP32固件_v12.60_预测跟随.bin</code>，烧录地址 <code>0x10000</code>。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
       默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
       合并固件正常使用小车，同时把全量 JSON 发到 <code>fcf65430816b/test/state</code>，控制台和测试页可以同时开。<br>
@@ -364,7 +366,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11r · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-11s · 只读遥测</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -489,7 +491,7 @@ function parseCompact(raw){
          tr:hasTgt ? n('vtr') : n('r') * vm,
          d:[n('ul'),n('ur')], odo:[0,0], s:n('od')},
     uwb:{ok:uOk ? 1 : 0, d:n('d'), a:n('a'), f:0, g:0, b:0, age:null,
-         fd:n('d'), fa:n('a')},
+         fd:n('d'), fa:n('a'), pd:n('pd', n('d')), pa:n('pa', n('a')), pv:n('pv', 0)},
     gnss:{fix:n('fx') ? 1 : 0, src:0, mode:null, sat:n('sat'), gps:0, glo:0, bds:0,
           hdop:null, la:n('la'), lo:n('lo'), cog:n('cog'), spd:n('spd'), age:null},
     nav:{d:n('nd'), ne:n('ne')}, av:n('av')
@@ -510,7 +512,7 @@ function ingest(raw){
       return false;
     }
     if(!S.last || !S.last.__compact){
-      log('收到正式固件紧凑状态：v12.59 起含 MPU/目标速度/超声波', 'warn');
+      log('收到正式固件紧凑状态：v12.60 起含 MPU/目标速度/超声波/预测点', 'warn');
     }
   }
   if(j.__compact && S.jsonAt && nowMs() - S.jsonAt < 1500) return true;   /* 测试构建同时发两种，优先用全量 JSON */
@@ -614,6 +616,8 @@ function renderUwb(){
   if(!u){ setPill('uwbPill','等待',''); return; }
   setText('uwbD', num(u.d, 2)); setText('uwbA', num(u.a, 1));
   setText('uwbFd', num(u.fd, 2)); setText('uwbFa', num(u.fa, 1));
+  setText('uwbPd', num(u.pd, 2)); setText('uwbPa', num(u.pa, 1));
+  setText('uwbPv', (typeof u.pv === 'number') ? Math.round(u.pv) : '—');
   if(j.__compact){
     setText('uwbFrames','—'); setText('uwbCount','—'); setText('uwbQuality','—');
     $('uwbQualityBar').style.width = '0%';
@@ -734,10 +738,10 @@ function render(){
   if(note){
     note.hidden = !(j && j.__compact);
     if(j && j.__compact) note.textContent = j.mpu.__na
-      ? '当前只收到旧紧凑状态：UWB / 编码器 / GNSS 可用；烧 v12.59 百分比固件后才有 MPU、目标速度和超声波。'
+      ? '当前只收到旧紧凑状态：UWB / 编码器 / GNSS 可用；烧 v12.60 预测跟随固件后才有 MPU、目标速度和超声波。'
       : j.sonarNa
-        ? '当前收到旧版紧凑状态：MPU 可用；烧 v12.59 后超声波和目标速度也会直接进来。'
-        : '当前收到 v12.59 紧凑状态：MPU / 超声波 / 目标速度都可用；只有分星座星数需要全量 JSON。';
+        ? '当前收到旧版紧凑状态：MPU 可用；烧 v12.60 后超声波和目标速度也会直接进来。'
+        : '当前收到 v12.60 紧凑状态：MPU / 超声波 / 目标速度 / 预测点都可用；只有分星座星数需要全量 JSON。';
   }
   renderSonar(); renderMpu(); renderMag(); renderEnc(); renderUwb(); renderGnss(); renderChecks();
   if(j){ $('raw').textContent = JSON.stringify(j, null, 2); }
