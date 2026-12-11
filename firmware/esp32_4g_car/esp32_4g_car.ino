@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.66：紧凑状态带磁力计原始值、台架走正式链、短时轨迹预测）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.67：遥控看门狗放宽、磁力计原值、台架走正式链）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -112,18 +112,17 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.67 2026-12-11  遥控按住不再被 1.5s 看门狗误停：
+                      ① 4G 状态上报/信号抖动会让两条 velp 偶尔超过 1.5s；
+                      ② 遥控看门狗放宽到 2.5s，丢链仍然安全停车；
+                      ③ 超时日志带上实际间隔和门限，便于区分“真丢链”和“网络抖”。
    v12.66 2026-12-11  正式紧凑状态补磁力计原始值，测试页不再靠全量 JSON：
                       ① 紧凑 state 增加 mb/mr/mz/ms（|B|、原始角、零偏、符号）；
                       ② 测试页直接解析这四个字段，断掉全量 JSON 也能显示；
                       ③ K 的零偏仍写 Flash，重启/重烧后方向基准保持。
-   v12.65 2026-12-11  台架命令改走正式 cmd，解决“发 M/K 没反应”：
-                      ① 4G 模块的第二个订阅（test/cmd）经常超时/失败；
-                      ② 测试台改为向正式 cmd 发 "bench:M/K/C/..."；
-                      ③ 固件识别 bench: 前缀，复用同一套台架解析；
-                      ④ 仍兼容旧的 test/cmd，订阅成功时照常工作。
    ======================================================================== */
 
-#define FW_VER "v12.66 磁力计原值"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.67 遥控看门狗"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -372,6 +371,9 @@ static float    P_predAGain = 0.65f;
 
 HardwareSerial uwb(2);
 static uint32_t g_lastCmdMs = 0;
+/* 遥控无指令看门狗。1.5s 对 4G 太紧：AT+MPUB 状态上报和信号抖动偶尔会让两条
+   velp 之间超过 1.5s，表现就是“一直按住却走一段突然停”。2.5s 仍能保证丢链安全停车。 */
+static const uint32_t REMOTE_CMD_TIMEOUT_MS = 2500;
 static bool     g_everCmd = false;
 static bool     g_debugHold = false;   // 调试后门：开着时不走超时停车
 static bool     g_localFollow = false; // 串口大写 F 进的本地跟随：没有 MQTT 心跳，不看 3s 超时
@@ -1937,7 +1939,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,mb=%.1f,mr=%.1f,mz=%.1f,ms=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1266,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1267,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -4563,11 +4565,15 @@ void loop() {
     DBG.println("[CMD] 停车（单条，窗口到期确认）");
   }
 
-  /* 安全：无指令 → 立刻停车（不走斜坡） */
-  if (g_mode == MODE_REMOTE && !g_debugHold && g_everCmd && millis() - g_lastCmdMs > 1500) {
+  /* 安全：无指令 → 立刻停车（不走斜坡）。
+     2.5s 是给 4G/MQTT 抖动留的余量；超过仍安全停车。 */
+  if (g_mode == MODE_REMOTE && !g_debugHold && g_everCmd &&
+      millis() - g_lastCmdMs > REMOTE_CMD_TIMEOUT_MS) {
     if (g_tgtL != 0 || g_tgtR != 0 || g_outL != 0 || g_outR != 0) {
+      uint32_t age = millis() - g_lastCmdMs;
       stopNow();
-      DBG.println("[!] 超时无指令 → 停车");
+      DBG.printf("[!] 超时无指令 %lums → 停车（遥控看门狗 %lums）\n",
+                 (unsigned long)age, (unsigned long)REMOTE_CMD_TIMEOUT_MS);
     }
   }
 

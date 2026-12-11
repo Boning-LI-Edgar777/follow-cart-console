@@ -981,7 +981,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-11u · fw v12.63</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-11r2 · fw v12.67</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -3144,6 +3144,12 @@ document.querySelectorAll('#pad button').forEach(b=>{
   const press = e=>{
     e.preventDefault();
     b.classList.add('hit');
+    /* 触摸按住时把 pointer 捕获到按钮上：按钮 :active 会 scale(.95)，
+       手指靠近边缘时旧的 pointerleave 会把“还按着”误判成松手，车走一段就停。
+       捕获后 pointerup/pointercancel 才结束；鼠标不捕获，移出按钮仍按老逻辑松手。 */
+    if(e.pointerType !== 'mouse'){
+      try{ b.setPointerCapture(e.pointerId); }catch(_){}
+    }
     if(k === 's'){
       if(S.override) endOverride(false);
       else estop();
@@ -3156,9 +3162,14 @@ document.querySelectorAll('#pad button').forEach(b=>{
     touch[k] = true;
   };
   const release = e=>{
+    /* 触摸的 pointerleave 是缩放/手指微动造成的假松手，忽略；靠 pointerup/cancel 结束 */
+    if(e && e.type === 'pointerleave' && e.pointerType !== 'mouse') return;
     if(e) e.preventDefault();
     b.classList.remove('hit');
     if(k !== 's') touch[k] = false;
+    if(e && e.pointerId != null && b.hasPointerCapture && b.hasPointerCapture(e.pointerId)){
+      try{ b.releasePointerCapture(e.pointerId); }catch(_){}
+    }
   };
 
   b.addEventListener('pointerdown', press);
