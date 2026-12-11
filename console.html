@@ -917,8 +917,9 @@ footer kbd{
   <div class="sheet-b" id="sheetBody">
     <div class="params on" id="params">
       <div style="font-size:11px;color:var(--accent);font-weight:600;padding:2px 0 6px">常用（平时只动这 6 个）</div>
-      <div class="prow"><div class="lbl"><span>跟车距离 — 离人几米跟着</span><b><span id="p1v">1.50</span> m</b></div>
-        <input type="range" id="p1" min="0.8" max="3" step="0.05" value="1.5"></div>
+      <div class="prow"><div class="lbl"><span>停车半径 — 进圈就停，不纠正方向</span><b><span id="p1v">3.50</span> m</b></div>
+        <input type="range" id="p1" min="0.8" max="4.5" step="0.05" value="3.5">
+        <div style="font-size:11px;opacity:.55;margin:-2px 0 4px">圈内完全静止、不修方向；超过“半径+0.20m”才恢复跟随</div></div>
       <div class="prow"><div class="lbl"><span>跟车最快速度</span><b><span id="p4v">100</span>%</b></div>
         <input type="range" id="p4" min="1" max="100" step="1" value="100"></div>
       <div class="prow"><div class="lbl"><span>全车限速 — 所有模式的速度上限</span><b><span id="p17v">100</span>%</b></div>
@@ -981,7 +982,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-11r6 · fw v12.71</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-11r7 · fw v12.72</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -999,7 +1000,7 @@ const PREFIX    = 'web-';
 const CAR = { B:0.48, L:0.45, W:0.35, VMAX:0.450, TAU:0.12, DEAD:0.04 };
 /* v12.59：100% = 两轮共用的真实满速；车端遥测 v100 会覆盖它 */
 let SPEED100 = 0.305;
-const P = { dSet:1.5, kpD:2.40, kpTh:0.55, vPct:100, vMax:0.305, wMax:1.10, dbD:0.18, dbA:6, fov:360, noise:3.4, hgt:0.5,
+const P = { dSet:3.5, kpD:2.40, kpTh:0.55, vPct:100, vMax:0.305, wMax:1.10, dbD:0.18, dbA:6, fov:360, noise:3.4, hgt:0.5,
             avTrig:0.42, avRel:0.55, avRev:0.10, avSide:0.22, avSteer:0.30, turnR:0.22, band:0.08, cap:0.305, capPct:100, predT:0.45 };
 
 function syncVMax(){
@@ -2814,7 +2815,8 @@ function publish(){
   if(!cli || !S.link) return;
   if(S.override) return;          /* 接管期间只由 overrideTick 发 vel/stop */
   if(S.mode === 'follow'){
-    /* 本地闭环：只发心跳，不发速度指令。暂停时不发 → 车 3 秒后自动停 */
+    /* v12.72：跟随计算全部在 ESP32；页面只发 mode 心跳，不发任何速度指令。
+       暂停时不发 → 车 3 秒后自动停 */
     if(!S.running) return;
     const t = performance.now();
     if(t - lastPub < 1000){ return; }
