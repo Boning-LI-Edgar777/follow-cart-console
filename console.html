@@ -410,10 +410,12 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
 /* 手机端从正式控制台进入测试台的长条入口；桌面端已有 footer 链接，默认隐藏 */
 .lab-entry{
   display:none;align-items:center;gap:10px;
+  width:calc(100% - 28px);max-width:calc(100% - 28px);
   margin:8px 14px 2px;padding:9px 12px;min-height:42px;box-sizing:border-box;
   border:1px solid rgba(255,107,44,.45);border-radius:8px;
   background:linear-gradient(180deg,rgba(255,107,44,.16),rgba(255,107,44,.06));
   color:var(--text);text-decoration:none;line-height:1.25;
+  overflow:hidden;
 }
 .lab-entry:active{background:rgba(255,107,44,.24)}
 .lab-entry-main{display:block;color:var(--accent);font-size:12.5px;font-weight:600}
