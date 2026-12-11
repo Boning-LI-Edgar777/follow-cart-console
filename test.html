@@ -386,13 +386,16 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
       <h3 id="hBench">台架串口</h3>
       <div class="tools"><span class="tiny-tag" id="benchState">未连接</span><button class="btn ghost" id="btnBenchClear" type="button">清空</button></div>
     </div>
-    <div class="bench-warn">命令与 USB 串口同一套解析；<b>会直接驱动电机，先架空或确认场地安全</b>。标定/按键类命令（z/h/k/w/j）在远程没有物理按键，会等超时。</div>
+    <div class="bench-warn">命令与 USB 串口同一套解析；<b>会直接驱动电机，先架空或确认场地安全</b>。标定/按键类命令（z/h/k/w/j）在远程没有物理按键，会等超时；<b>M/C/K 只操作磁力计，不会动电机</b>。</div>
     <div class="bench-out" id="benchOut" role="log" aria-live="polite"></div>
     <div class="bench-chips" aria-label="常用台架命令">
       <button class="bench-chip" type="button" data-cmd="i">i 信息</button>
       <button class="bench-chip" type="button" data-cmd="y">y 参数</button>
       <button class="bench-chip" type="button" data-cmd="u">u 超声</button>
       <button class="bench-chip" type="button" data-cmd="G">G 陀螺</button>
+      <button class="bench-chip" type="button" data-cmd="M">M 磁力计</button>
+      <button class="bench-chip" type="button" data-cmd="K">K 记北</button>
+      <button class="bench-chip" type="button" data-cmd="C">C 标定</button>
       <button class="bench-chip" type="button" data-cmd="s">s 停车</button>
     </div>
     <div class="bench-input">
@@ -426,7 +429,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11v · fw v12.63 · 遥测 + 台架串口</span>
+    <span>TEST LAB · build 2026-12-11x · fw v12.64 · 遥测 + 台架串口</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -523,6 +526,11 @@ function sendBench(cmd){
   if(!S.connected || !S.cli){
     appendBench('未连接 broker，命令未发送', 'err');
     return;
+  }
+  /* M/C/K 是标定/诊断命令：先清掉上一屏周期日志，避免刚发出去就被刷走 */
+  if(cmd.toUpperCase() === 'M' || cmd.toUpperCase() === 'C' || cmd.toUpperCase() === 'K'){
+    S.bench = [];
+    renderBench();
   }
   appendBench('> ' + cmd, 'tx');
   S.cli.publish(BENCH_CMD_TOPIC, cmd, {qos:0}, err => {

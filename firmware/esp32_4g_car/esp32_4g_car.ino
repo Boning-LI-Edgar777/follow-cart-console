@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.63：全局 broker、台架串口、短时轨迹预测、百分比控制/显示）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.64：磁力计静默、全局 broker、台架串口、短时轨迹预测、百分比控制/显示）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -65,6 +65,14 @@ static const uint8_t LOG_Q_LEN   = 180;
 static char    g_logQ[LOG_Q_LINES][LOG_Q_LEN];
 static uint8_t g_logHead = 0;          /* 下一行写到哪 */
 static uint8_t g_logTail = 0;          /* 下一行从哪发 */
+static uint32_t g_logQuietUntil = 0;   /* 台架 M/C/K 时短暂静默周期日志 */
+
+static inline bool logQuiet() {
+  return (int32_t)(millis() - g_logQuietUntil) < 0;
+}
+static inline void logQueueClear() {
+  g_logTail = g_logHead;               /* 丢掉旧刷屏，给 M 的输出腾地方 */
+}
 
 static void enqueueSerialLine(const char* s) {
   if (!s || !*s) return;
@@ -104,17 +112,17 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.64 2026-12-11  磁力计标定时不再被周期日志刷屏：
+                      ① 台架 M/C/K 命令执行时，临时静默 [VELP]/[AVD] 周期日志；
+                      ② 执行前清空 64 行旧日志，M 的输出不会被旧刷屏顶掉；
+                      ③ 控制/避障逻辑不变，静默结束后日志自动恢复。
    v12.63 2026-12-11  broker 切换，解决网页一直“重连中”：
                       ① 当前网络到 broker-cn.emqx.io 的 1883/8084 不可达，DNS 也不稳定；
                       ② MQTT_HOST 改为 broker.emqx.io:1883，主题和 clientId 不变；
                       ③ 网页同步改 wss://broker.emqx.io:8084/mqtt，控制逻辑不变。
-   v12.62 2026-12-11  台架串口回显补强：
-                      ① 日志队列 24→64 行，i 这类长输出不再被截断；
-                      ② test/log 回传间隔 120→60ms，命令输出更快到页面；
-                      ③ 控制环仍不等待发布，队列满只丢最旧行。
    ======================================================================== */
 
-#define FW_VER "v12.63 全局broker"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.64 磁力计静默"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -1928,7 +1936,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1263,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1264,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -2458,7 +2466,7 @@ static void avoidanceApply(float& vN, float& wN) {
   /* ---- v12.42 诊断心跳：每 2s 一行，证明避障层确实在跑，并给出它看到的三个数 ----
      串口里连这一行都没有 → 不是在"避障没反应"，而是这一层被旁路了：
      台架 o（原始占空比，g_rawMode）或 a/b 单轮、标定命令（g_benchRaw），或 x 关了避障。 */
-  if (now - g_lastAvdLog > 2000) {
+  if (!logQuiet() && now - g_lastAvdLog > 2000) {
     g_lastAvdLog = now;
     DBG.printf("[AVD] 在跑 状态=%s 前%.2f 左%.2f 右%.2f 触发%.2f 意图%+.2f%s\n",
                avName(), df, dl, dr, P_avTrig, vN, g_cruise ? " 【本地巡航】" : "");
@@ -3407,7 +3415,7 @@ static void onMqttMessage(const String& payload) {
     g_stopPending = false;
     if (g_mode == MODE_STOP) g_mode = MODE_REMOTE;
     setTargetPct(lp, rp);
-    DBG.printf("[VELP] 左 %.0f%% 右 %.0f%%（%.3f / %.3f m/s）\n",
+    if (!logQuiet()) DBG.printf("[VELP] 左 %.0f%% 右 %.0f%%（%.3f / %.3f m/s）\n",
                lp, rp, pctToMps(lp), pctToMps(rp));
     return;
   }
@@ -3794,10 +3802,10 @@ static void handleBenchCmd(String s) {
   }
   if (c == 't') { seqStart(); return; }
   /* ---- v12.44 磁力计与导航 ---- */
-  if (c == 'M') { magInfo(); return; }
+  if (c == 'M') { g_logQuietUntil = millis() + 3000; logQueueClear(); magInfo(); return; }
   if (c == 'L') { gnssInfo(); return; }     /* v12.46：多模定位状态 */
-  if (c == 'C') { magCalToggle(); return; }
-  if (c == 'K') { magZeroNow(); return; }
+  if (c == 'C') { g_logQuietUntil = millis() + 3000; logQueueClear(); magCalToggle(); return; }
+  if (c == 'K') { g_logQuietUntil = millis() + 2000; logQueueClear(); magZeroNow(); return; }
   if (c == 'W') {                     /* W 前米 左米 [限速] —— 台架直接发一个航点 */
     float a = 0, b = 0, v = 0;
     int n = sscanf(rest.c_str(), "%f %f %f", &a, &b, &v);
@@ -4689,6 +4697,7 @@ static void tickAll() {
  *   MCONNECT 被拒     → CLIENT_ID 撞了（换一个），或 broker 要鉴权
  * 连续 3 轮失败后会静默，只保留台架命令；连上时会打印 ">>> MQTT 就绪 <<<"。
  */
+
 
 
 
