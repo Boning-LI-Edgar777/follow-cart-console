@@ -426,7 +426,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11u · fw v12.63 · 遥测 + 台架串口</span>
+    <span>TEST LAB · build 2026-12-11v · fw v12.63 · 遥测 + 台架串口</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -600,7 +600,7 @@ function parseCompact(raw){
     ok:[hasSonar ? (sk & 1) : 0, hasSonar ? ((sk >> 1) & 1) : 0, hasSonar ? ((sk >> 2) & 1) : 0],
     sonarNa:!hasSonar, sa:0,
     mpu:{ok:hasMpu ? n('mok') : 0, gz:n('gz'), bias:n('gb'), __na:!hasMpu},
-    mag:{ok:n('mg') ? 1 : 0, hd:n('hd'), raw:0, b:null, sgn:1, zero:0},
+    mag:{ok:n('mg') ? 1 : 0, hd:n('hd'), raw:null, b:null, sgn:null, zero:null},
     enc:{l:n('vl'), r:n('vr'), tl:hasTgt ? n('vtl') : n('l') * vm,
          tr:hasTgt ? n('vtr') : n('r') * vm,
          d:[n('ul'),n('ur')], odo:[0,0], s:n('od')},
@@ -699,12 +699,12 @@ function renderMag(){
   setText('magHd', num(m.hd, 1));
   setText('magRaw', num(m.raw, 1));
   setText('magB', num(m.b, 1));
-  setText('magSgn', m.sgn === 1 ? '+1' : m.sgn === -1 ? '-1' : '待自检');
+  setText('magSgn', m.sgn === 1 ? '+1' : m.sgn === -1 ? '-1' : '—');
   setText('magZero', num(m.zero, 1));
   setPill('magPill', m.ok ? '在线' : '离线', m.ok ? 'ok' : 'bad');
   const needle = $('magNeedle');
   needle.style.transform = 'rotate(' + (typeof m.hd === 'number' ? m.hd : 0) + 'deg)';
-  setText('magAge', j.__compact ? '正式状态不含原始角' : (m.ok ? '校准已加载' : '检查 GY-271'));
+  setText('magAge', j.__compact ? '正式状态不含原始值/零偏' : (m.ok ? '校准已加载' : '检查 GY-271'));
 }
 function renderEnc(){
   const j = S.last, e = j && j.enc;
