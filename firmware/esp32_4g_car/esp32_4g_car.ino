@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.61：测试台架串口、短时轨迹预测、百分比控制/显示）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.62：测试台架串口、短时轨迹预测、百分比控制/显示）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -57,10 +57,10 @@
    前置声明，避免 csEnter(ConnStep) 的原型排在枚举定义前面。 */
 enum ConnStep : uint8_t;
 
-/* v12.61：USB 串口日志同时抄一份到循环队列，供测试台通过 MQTT 看。
+/* v12.62：USB 串口日志同时抄一份到循环队列，供测试台通过 MQTT 看。
    仍然保留 DBG 这个名字，下面的 DBG.xxx 一行都不用改。
    注意：这里只“抄行”，不阻塞、不分配大内存；队列满就丢最旧一行。 */
-static const uint8_t LOG_Q_LINES = 24;
+static const uint8_t LOG_Q_LINES = 64;
 static const uint8_t LOG_Q_LEN   = 180;
 static char    g_logQ[LOG_Q_LINES][LOG_Q_LEN];
 static uint8_t g_logHead = 0;          /* 下一行写到哪 */
@@ -373,9 +373,13 @@ v12.61 2026-12-11  测试台台架串口（不加硬件）：
                    ② USB 串口日志经 TeePrint 抄到循环队列，按 test/log 发到测试页（120ms 一行）；
                    ③ 测试页新增命令输入/历史/输出窗，可直接敲台架命令并同步看串口回显；
                    ④ 测试页仍只读正式控制主题，不参与正式模式切换。
+v12.62 2026-12-11  台架串口回显补强：
+                   ① 日志队列 24→64 行，`i` 这类长输出不再被截断；
+                   ② test/log 回传间隔 120→60ms，命令输出更快到页面；
+                   ③ 控制环仍不等待发布，队列满只丢最旧行。
     ======================================================================== */
 
-#define FW_VER "v12.61 台架串口"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.62 台架串口"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
@@ -2189,7 +2193,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1261,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1262,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -2254,12 +2258,12 @@ static void publishTestState(uint32_t now) {
 }
 
 /* 把 USB 串口日志的一行发到 test/log。
-   每 120ms 最多发一行，绝不把连发日志塞爆 4G；队列满时丢最旧行。
+   每 60ms 最多发一行，绝不把连发日志塞爆 4G；队列满时丢最旧行。
    注意：这个函数本身不能再用 DBG 打印，否则会自己抄自己。 */
 static uint32_t g_lastLogPub = 0;
 static void publishSerialLog(uint32_t now) {
   if (!g_ready || g_logHead == g_logTail) return;
-  if (now - g_lastLogPub < 120) return;
+  if (now - g_lastLogPub < 60) return;
   g_lastLogPub = now;
 
   char line[LOG_Q_LEN];
@@ -2290,7 +2294,7 @@ static void connTick() {
     }
     publishState(now);       /* 正式控制台：紧凑 state */
     publishTestState(now);   /* 测试页：全量 JSON */
-    publishSerialLog(now);   /* 测试页：USB 串口日志，120ms 一行 */
+    publishSerialLog(now);   /* 测试页：USB 串口日志，60ms 一行 */
     return;
   }
 

@@ -416,17 +416,17 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   <details class="help">
     <summary>接入说明 / 主题与固件</summary>
     <div>
-      车端合并固件：<code>ESP32固件_v12.61_台架串口.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      车端合并固件：<code>ESP32固件_v12.62_台架串口.bin</code>，烧录地址 <code>0x10000</code>。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
       默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
-      台架串口：命令发 <code>fcf65430816b/test/cmd</code>，串口回显发 <code>fcf65430816b/test/log</code>；固件要 v12.61 才支持。<br>
+      台架串口：命令发 <code>fcf65430816b/test/cmd</code>，串口回显发 <code>fcf65430816b/test/log</code>；固件要 v12.62 才支持。<br>
       合并固件正常使用小车，同时把全量 JSON 发到 <code>fcf65430816b/test/state</code>，控制台和测试页可以同时开。<br>
       公共测试节点仍可用：在网址后加 <code>?broker=test</code>（仅用于旧测试固件，数据不保证）。
     </div>
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11t · fw v12.61 · 遥测 + 台架串口</span>
+    <span>TEST LAB · build 2026-12-11t · fw v12.62 · 遥测 + 台架串口</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -444,7 +444,7 @@ const CFG = USE_PUBLIC
 const STATE_TOPIC = CFG.topic + '/state';
 const STATE_TOPICS = USE_PUBLIC ? [STATE_TOPIC] : [STATE_TOPIC, CFG.topic + '/test/state'];
 const CMD_TOPIC = CFG.topic + '/cmd';
-/* 台架串口固定主题：正式/公共 broker 都使用同一组，固件 v12.61 起支持。 */
+/* 台架串口固定主题：正式/公共 broker 都使用同一组，固件 v12.62 起支持。 */
 const BENCH_CMD_TOPIC = 'fcf65430816b/test/cmd';
 const BENCH_LOG_TOPIC = 'fcf65430816b/test/log';
 const $ = id => document.getElementById(id);
@@ -892,7 +892,7 @@ function connect(){
         const sub = USE_PUBLIC ? STATE_TOPIC : '正式 state + test/state';
         link('online','已订阅 ' + sub);
         log('已连接 ' + CFG.host + ' 并订阅遥测 + 台架日志', 'ok');
-        appendBench('已连接，台架串口就绪（固件 v12.61）', 'sys');
+        appendBench('已连接，台架串口就绪（固件 v12.62）', 'sys');
       }
     });
   });
@@ -986,6 +986,7 @@ if(CFG.autoConnect && !/[?&]noauto=1/.test(location.search)) setTimeout(connect,
 </script>
 </body>
 </html>
+
 
 
 

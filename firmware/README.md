@@ -6,22 +6,22 @@
 
 | 版本号 | MQTT broker | 主题 | 用途 |
 |---|---|---|---|
-| `v12.61 台架串口` | `broker-cn.emqx.io:1883` | `fcf65430816b/state` + `fcf65430816b/test/state` + `test/cmd` / `test/log` | 正常跟随/导航/遥控，测试页可直接发台架串口命令并看回显 |
+| `v12.62 台架串口` | `broker-cn.emqx.io:1883` | `fcf65430816b/state` + `fcf65430816b/test/state` + `test/cmd` / `test/log` | 正常跟随/导航/遥控，测试页可直接发台架串口命令并看回显 |
 
 只烧一个固件，不再分正式版和测试版。它做四件事：
 
 1. 订阅正式 `fcf65430816b/cmd`，正常跟随/导航/遥控；
 2. 订阅 `fcf65430816b/test/cmd`，接收测试页发来的台架命令，走和 USB 串口同一个 `handleBenchCmd`；
 3. 每 350 ms 发原紧凑 state 到 `fcf65430816b/state`，正式控制台照常使用；
-4. 每 500 ms 发全量 JSON 到 `fcf65430816b/test/state`，并把 USB 串口日志按 120 ms 一行发到 `fcf65430816b/test/log`。
+4. 每 500 ms 发全量 JSON 到 `fcf65430816b/test/state`，并把 USB 串口日志按 60 ms 一行发到 `fcf65430816b/test/log`。
 
 网页不需要合并：控制台继续用 `console.html`，测试参数继续用 `test.html`。测试页收到两种报文时优先显示全量 JSON。v12.57 起紧凑 state 末尾还带 `mok/gz/gb`（MPU）、`vtl/vtr`（最终目标速度 m/s）和 `s0/s1/s2/sk`（三路超声波），即使全量 JSON 没到，测试页六张主卡也有数据。
 
-## v12.61 测试台架串口（当前）
+## v12.62 测试台架串口（当前）
 
 - 测试页新增“台架串口”面板：命令输入、历史上下键、常用命令、串口输出窗。
 - 网页把命令发到 `fcf65430816b/test/cmd`；固件用 `handleBenchCmd()` 执行，效果和 USB 串口敲同一行一样。
-- 固件用 `TeePrint` 把原本走 `Serial` 的日志同时抄进 24 行循环队列，按 `fcf65430816b/test/log` 发出；每次最多一行、间隔 120 ms，队列满丢最旧行，不阻塞控制环。
+- 固件用 `TeePrint` 把原本走 `Serial` 的日志同时抄进 64 行循环队列，按 `fcf65430816b/test/log` 发出；每次最多一行、间隔 60 ms，队列满丢最旧行，不阻塞控制环。`i` 这类长输出不会再被 24 行旧队列截断。
 - 订阅失败不会影响正式控制：第二个订阅失败时固件仍进入在线状态，只是测试台命令不可用。
 - 标定/按键类命令 `z/h/k/w/j` 在远程没有物理按键，会按串口的超时逻辑等待；测试台优先用 `i/y/u/G/s/g/v/P`。
 - `~` 不是必需前缀；网页输入什么，固件就按台架命令解析什么。
@@ -73,7 +73,7 @@ arduino-cli compile --fqbn esp32:esp32:esp32 \
 
 当前唯一需要烧的 bin：
 
-- `ESP32固件_v12.61_台架串口.bin`，418608 B
+- `ESP32固件_v12.62_台架串口.bin`，418544 B
 
 `build/` 里旧的 `v12.51`、`v12.52` 仅作历史备份，不要再烧。
 
@@ -83,7 +83,7 @@ Arduino IDE 选择 **ESP32 Dev Module**，或者用 esptool：
 
 ```bash
 esptool.py --chip esp32 --port COMx --baud 921600 \
-  write_flash 0x10000 "ESP32固件_v12.61_台架串口.bin"
+  write_flash 0x10000 "ESP32固件_v12.62_台架串口.bin"
 ```
 
 只烧应用分区时地址是 `0x10000`；如果整片擦除后第一次烧录，bootloader、分区表和应用要按 Arduino 默认地址一起烧。
@@ -95,7 +95,7 @@ esptool.py --chip esp32 --port COMx --baud 921600 \
 台架串口主题：
 
 - 测试页 → 车：`fcf65430816b/test/cmd`，payload 就是一行台架命令，例如 `i`、`y`、`u`、`s`。
-- 车 → 测试页：`fcf65430816b/test/log`，payload 是一行 USB 串口文本；固件按 120 ms 一行发送，队列 24 行，满时丢最旧行。
+- 车 → 测试页：`fcf65430816b/test/log`，payload 是一行 USB 串口文本；固件按 60 ms 一行发送，队列 64 行，满时丢最旧行。
 - 注意：`z/h/k/w/j` 这些需要物理按键/标定的命令在远程会等超时，测试台优先用 `i/y/u/G/s/g/v/P`。
 
 JSON 字段：
@@ -142,6 +142,7 @@ JSON 字段：
 - 最终目标 `g_vTgt[]` 是 m/s，编码器实测 `g_vNow[]` 也是 m/s；`speedLoop` 只做前馈 + PI。
 - v12.57 删除了“偏角 >8° 就把线速度打折”的项，转向只靠左右轮差速。
 - 跟随每秒打印 `[SPD] e / v / 目标 / 实测 / 占空比 / 设定 / 限速`，可直接核对。
+
 
 
 
