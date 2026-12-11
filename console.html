@@ -981,7 +981,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-11r3 · fw v12.68</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-11r4 · fw v12.69</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -2869,8 +2869,12 @@ function publish(){
     log('导航下发（'+src+'，'+(soft ? '软换点' : '起航')+'）：前 '+fwd.toFixed(2)+' m、左 '+left.toFixed(2)+' m（车端闭环）');
     return;
   }
+  if(S.mode === 'remote') return;   /* 遥控由下面的 remoteTxTick 定时发，不受 rAF 卡顿影响 */
   const now = performance.now();
-  if(now - lastPub < 100){ return; }
+  /* v12.69：遥控下行从 10Hz 降到 5Hz。4G 模块是半双工 AT 通道，
+     10Hz velp 和海量上行抢队列，实测会出现 2.5s 收不到任何指令。
+     5Hz 对 20ms 车端控制环足够，链路压力直接减半。 */
+  if(now - lastPub < 200){ return; }
   lastPub = now;
   /* 空闲控制台闭嘴：没在运行的窗口不再每 100ms 发 "0,0"，
      否则会把另一个正在驾驶的窗口顶停（车端"双条确认停车"）。
@@ -2895,6 +2899,33 @@ const keys = ()=>({
   l:keysDown['a']||keysDown['arrowleft']||touch.l,
   r:keysDown['d']||keysDown['arrowright']||touch.r
 });
+
+/* 遥控专用发送定时器：不再等 requestAnimationFrame。
+   手机锁屏、页面切到后台、绘制卡顿时，rAF 会被降频；velp 一断，
+   车端 3.5s 看门狗就认为丢链。这里固定 5Hz，并且直接读 keys()，
+   松手立刻发 0，不依赖上一帧的 S.cmdL。 */
+let remoteTxAt = 0;
+setInterval(()=>{
+  if(!cli || !S.link || S.override || S.mode !== 'remote' || !S.running) return;
+  const now = performance.now();
+  if(now - remoteTxAt < 200) return;
+  remoteTxAt = now;
+  const k = keys();
+  let v = 0, w = 0;
+  if(k.f) v =  P.vMax;
+  if(k.b) v = -P.vMax;
+  if(k.l) w =  P.wMax;
+  if(k.r) w = -P.wMax;
+  if(k.f && k.l) w =  P.wMax * 0.5;
+  if(k.f && k.r) w = -P.wMax * 0.5;
+  const lim = x => Math.max(-P.vMax, Math.min(P.vMax, x));
+  const vL = lim(v - w * CAR.B/2), vR = lim(v + w * CAR.B/2);
+  S.cmdL = vL / CAR.VMAX; S.cmdR = vR / CAR.VMAX;
+  const vlp = S.cmdL * CAR.VMAX / SPEED100 * 100;
+  const vrp = S.cmdR * CAR.VMAX / SPEED100 * 100;
+  cli.publish(TOPIC_CMD, 'velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
+  S.lastPubAt = Date.now();
+}, 100);
 
 addEventListener('keydown', e=>{
   /* 在搜索框/参数输入框里打字时，WASD、空格、1/2/3、[ ] 都不能触发驾驶或模式切换；
@@ -3075,7 +3106,7 @@ function beginOverride(){
   const tb = $('toasts'); if(tb) tb.innerHTML = '';   /* 别让"已恢复运行"之类的旧提示留在这里 */
   log('进入手动接管：自动导航暂停，限速 ' + OV_SP.toFixed(2) + ' m/s');
   syncPad(); paintCard(); mapTick(true);
-  if(!S.overrideTimer) S.overrideTimer = setInterval(overrideTick, 120);
+  if(!S.overrideTimer) S.overrideTimer = setInterval(overrideTick, 200);
 }
 function overrideTick(){
   if(!S.override || !cli || !S.link) return;
@@ -3393,6 +3424,7 @@ if('serviceWorker' in navigator){
 </script>
 </body>
 </html>
+
 
 
 
