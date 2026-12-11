@@ -982,6 +982,7 @@ render();
 renderBench();
 setInterval(() => { if(S.last) scheduleRender(); }, 500);
 if(CFG.autoConnect && !/[?&]noauto=1/.test(location.search)) setTimeout(connect, 600);
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('./sw.js').catch(()=>{}); }
 })();
 </script>
 </body>
