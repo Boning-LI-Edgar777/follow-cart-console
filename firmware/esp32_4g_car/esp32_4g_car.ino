@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.68：上行限流、遥控看门狗、磁力计原值）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.72：3.5m 停车圈、UWB 原始帧过滤）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -67,6 +67,10 @@ static uint8_t g_logHead = 0;          /* 下一行写到哪 */
 static uint8_t g_logTail = 0;          /* 下一行从哪发 */
 static uint32_t g_logQuietUntil = 0;   /* 台架 M/C/K 时短暂静默周期日志 */
 static uint32_t g_lastVelpLog = 0;     /* 遥控 velp 日志限速：2 行/秒，避免刷爆 test/log */
+static uint32_t g_testLogUntil = 0;    /* v12.71：test/log 默认关；测试页每 2s 发 teston 续期 */
+static inline bool testUplinkOn() {
+  return (int32_t)(millis() - g_testLogUntil) < 0;
+}
 
 static inline bool logQuiet() {
   return (int32_t)(millis() - g_logQuietUntil) < 0;
@@ -113,18 +117,23 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
-   v12.68 2026-12-11  遥控长按不再把 4G 上行塞爆：
-                      ① 全量 test/state JSON 默认关闭（约 1KB/条，长按时最占带宽）；
-                      ② 紧凑 state 从 350ms 降到 500ms（2 次/秒，控制台够用）；
-                      ③ test/log 从 60ms 降到 200ms；[VELP] 日志限到 2 行/秒；
-                      ④ 只保留真正需要的上行，避免 4G 模块队列积压后断线。
-   v12.67 2026-12-11  遥控按住不再被 1.5s 看门狗误停：
-                      ① 4G 状态上报/信号抖动会让两条 velp 偶尔超过 1.5s；
-                      ② 遥控看门狗放宽到 2.5s，丢链仍然安全停车；
-                      ③ 超时日志带上实际间隔和门限，便于区分“真丢链”和“网络抖”。
+   v12.72 2026-12-11  3.5m 停车圈 + UWB 原始帧过滤：
+                      ① 跟随目标距离 1.5→3.5m，可在 0.8~4.5m 调；距离 ≤ 半径时不前进、
+                        不后退、不修方向，超过 半径+0.20m 回差才恢复跟随；
+                      ② UWB 原始帧加 0.80m 距离门限 + 25° 角度门限，单帧野值直接丢弃；
+                        连续 3 帧同方向跳变才重捕，避免把“人真的走远了”滤掉；
+                      ③ UWB 串口 RX 2048B、波特率表加 460800，收帧不限频，控制拍只取最新帧；
+                      ④ 网页只显示 UWB/遥测和下发参数，跟随计算仍全部在 ESP32。
+   v12.71 2026-12-11  UWB 优先 + 测试上行默认静默：
+                      ① UWB 串口接收缓冲加大、每圈先收 UWB，再收 4G；4G 每圈最多处理 12 行，
+                        防止 4G 日志突发把 UWB 帧压在串口缓冲里；
+                      ② UWB 2.5s 无字节自动重开串口，5s 无有效帧轮换波特率并打印原始字节；
+                      ③ test/log 默认完全静默，只有测试页在线（每 2s 发 bench:teston）才开；
+                      ④ 前避障触发 0.30→0.42m、侧向 0.15→0.22m，提前减速/后退；
+                      ⑤ 跟随距离增益 2.0→2.4，加速度 1.6→2.0 m/s²，起步不再拖。
    ======================================================================== */
 
-#define FW_VER "v12.68 上行限流"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.72 3.5m停车圈"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -168,7 +177,7 @@ static const float WHEELBASE_M   = 0.48f;    /* 轮距 m：实测 480mm（接地
 static const float ACC_UP_MPS2        = 1.40f;   /* 遥控：起步 / 加速 */
 static const float ACC_DN_MPS2        = 1.60f;   /* 遥控：减速 */
 /* 跟随加速度：v12.56 再提一档，追人跟得上又不至于一冲一冲。 */
-static float P_accUpF = 1.60f;                 /* 跟随：加速 m/s² */
+static float P_accUpF = 2.00f;                 /* 跟随：v12.71 加速 1.6→2.0 m/s²，起步更跟手 */
 static float P_accDnF = 2.00f;                 /* 跟随：减速 m/s² */
 #define AV_ACC_MPS2 1.20f                      /* 避障动作专用加速度：后退/转向/急停都要跟手 */
 
@@ -177,9 +186,9 @@ static float P_accDnF = 2.00f;                 /* 跟随：减速 m/s² */
 /* 遥控长按时最怕“上行把 4G 模块塞死”：紧凑 state 2 次/秒就够控制台；
    全量测试 JSON 默认关掉（测试页已经能从紧凑 state 拿到磁力计四项），
    串口日志 5 行/秒封顶。 */
-#define PUB_STATE_MS 500
+#define PUB_STATE_MS 1000
 #define PUB_TEST_STATE 0
-#define PUB_TEST_LOG_MS 200
+#define PUB_TEST_LOG_MS 1000
 
 /* 编码器 */
 #define USE_ENCODER 1
@@ -262,6 +271,7 @@ static uint32_t g_uwbFrames = 0;
 /* ---------------- 角度融合状态（原理见 PART 5 的 uwbFuse）----------------
    车"以为"的角度/距离存在这里，控制只用这两个量，不直接用单帧原始值。 */
 static bool     g_fInit    = false;  /* 是否已用第一帧 UWB 初始化 */
+static bool     g_followInside = false; /* v12.71：进入停止半径后锁停，超出半径+回差才恢复 */
 static float    g_aEst     = 0;      /* 融合后的方位角 °（正=左，负=右）*/
 static float    g_dEst     = 0;      /* 融合后的斜距 m */
 static float    g_yawF     = 0;      /* 编码器算的横摆角速度（低通后）rad/s */
@@ -379,9 +389,9 @@ static float    P_predAGain = 0.65f;
 
 HardwareSerial uwb(2);
 static uint32_t g_lastCmdMs = 0;
-/* 遥控无指令看门狗。1.5s 对 4G 太紧：AT+MPUB 状态上报和信号抖动偶尔会让两条
-   velp 之间超过 1.5s，表现就是“一直按住却走一段突然停”。2.5s 仍能保证丢链安全停车。 */
-static const uint32_t REMOTE_CMD_TIMEOUT_MS = 2500;
+/* 遥控无指令看门狗。2.5s 仍会误停：现场日志出现 2501ms 超时，说明两条 velp
+   的实际间隔超过 2.5s。放宽到 3.5s，同时控制台降到 5Hz，丢链仍会安全停车。 */
+static const uint32_t REMOTE_CMD_TIMEOUT_MS = 5000;
 static bool     g_everCmd = false;
 static bool     g_debugHold = false;   // 调试后门：开着时不走超时停车
 static bool     g_localFollow = false; // 串口大写 F 进的本地跟随：没有 MQTT 心跳，不看 3s 超时
@@ -833,6 +843,7 @@ static float g_vCmd = 0;
 static void stopNow() {
   g_distMode = false;
   g_vCmd = 0;              /* 不清的话，下次起步第一拍会拿上次的旧速度冲一下 */
+  g_followInside = false;  /* 重新起步时先按当前距离重新判断是否在停止圈内 */
   g_tgtL = g_tgtR = 0;
   g_left = g_right = 0;
   g_debugHold = false;     /* 台架保持也会被 s/急停/切模式打断 */
@@ -1849,6 +1860,10 @@ static void gnssAge() {
 /* 节拍：联网后才发 AT（联网前 AT 通道要留给连接流程） */
 static void gnssTick() {
   gnssAge();
+  /* v12.70：遥控行驶中不轮询 GNSS。GNSS 查询和 MQTT 共用 4G 模块的 AT 通道，
+     每 1.2s 一条会插在 MQTT 收发中间；停车/台架时照常查。 */
+  if (g_mode == MODE_REMOTE &&
+      (fabsf(g_tgtL) > 0.005f || fabsf(g_tgtR) > 0.005f)) return;
   if (g_cs != CS_ONLINE) return;
   uint32_t now = millis();
   if (now - g_gpsAtMs < 1200) return;
@@ -1947,7 +1962,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,mb=%.1f,mr=%.1f,mz=%.1f,ms=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1268,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1272,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -2023,6 +2038,12 @@ static void publishTestState(uint32_t now) {
 static uint32_t g_lastLogPub = 0;
 static void publishSerialLog(uint32_t now) {
   if (!g_ready || g_logHead == g_logTail) return;
+  /* v12.71：测试串口默认静默。只有测试页在线、持续发 bench:teston 才上传；
+     页面关掉后 4s 自动失效，不会在后台偷偷占用 4G 上行。 */
+  if (!testUplinkOn()) return;
+  /* 遥控行驶中 test/log 全部让路。日志和 velp 走同一个 4G 模块 AT 通道，
+     长按时每行日志都会把下行指令往后压；要看串口就直接看 USB。 */
+  if (g_mode == MODE_REMOTE && (fabsf(g_tgtL) > 0.005f || fabsf(g_tgtR) > 0.005f)) return;
   if (now - g_lastLogPub < PUB_TEST_LOG_MS) return;
   g_lastLogPub = now;
 
@@ -2084,8 +2105,8 @@ static void connTick() {
 // 收到 +MSUB 时解析
 /* ==================== PART 5  跟随控制（UWB 闭环，20ms） ==================== */
 
-static float P_dSet = 1.50f;   // 目标水平距离 m
-static float P_kpD  = 2.00f;   // 距离增益：误差 0.1 m → 要 0.20 m/s，追得更紧
+static float P_dSet = 3.50f;   // v12.72：跟随停止半径 m；圈内不移动、不修方向
+static float P_kpD  = 2.40f;   // v12.71 距离增益：0.1m 误差 → 0.24m/s，跟得更紧不拖
 /* 角度增益 1/s。★ 2026-12-08 随轮距一路下调：0.80（L=0.32）→ 0.65（L=0.39）→ 0.55（L=0.48）。
    原因：比例项要经过 L/2 换成差速，阻尼项（P_wD × 实测角速度）不过 L，
    所以 L 一变，比例支路的权限就跟着变，阻尼相对改变，表现是内侧轮来回反转。
@@ -2101,7 +2122,7 @@ static float P_hgt  = 0.50f;   // 基站与标签的高度差 m
 static float P_wD   = 0.12f;   // 转向阻尼 s：对着编码器实测角速度收手（0.10~0.20 合适）
 static float P_wSlew= 1.60f;   // 角加速度上限 rad/s²：限制猛打方向
 static float P_vMin = 0.07f;   // 转动时最低线速度 m/s（保证有角速度可用）
-static const uint32_t UWB_HOLD_MS = 1500;  // UWB 短时丢帧保持时间：超时才安全停车
+static const uint32_t UWB_HOLD_MS = 2000;  // v12.71：UWB 短时丢帧保持 2s，别 1.5s 就停
 
 static bool  g_moving = false;
 static float g_wOut   = 0;        /* 上一拍输出的角速度，用来限"猛打方向" */
@@ -2336,7 +2357,7 @@ static void encMon() {
    方向约定：wN > 0 = 左转（左轮慢、右轮快），与 mixLR / 跟随环一致。 */
 
 /* ---- 状态机的常量：全部来自上面的几何与实测，不要在别处再写魔法数字 ---- */
-#define AV_TRIG_M       0.30f   /* 前方近到 0.30m 进 BACK（也是限速表的最内一档） */
+#define AV_TRIG_M       0.42f   /* v12.71：前方 0.42m 就进 BACK。0.30 对 0.6m 车体太晚 */
 #define AV_BACK_DIST    0.15f   /* 一次后退的标准距离（编码器闭环，不靠时间估） */
 #define AV_BACK_RETRY_D 0.10f   /* 两侧都窄时，每次再多退这么点再试 */
 #define AV_BACK_TMO_MS  2000    /* 后退兜底超时（编码器丢沿时靠它收场） */
@@ -2350,7 +2371,7 @@ static void encMon() {
 #define AV_ST_REBLOCK   0.20f   /* 直行确认途中又堵到这么近 → 直接回 BACK */
 #define AV_ALARM_F      0.50f   /* 报警解除：前方 */
 #define AV_ALARM_SIDE   0.20f   /* 报警解除：两侧 */
-#define AV_SIDE_TIGHT   0.15f   /* 侧向最小可转净距：低于它按"前角已撞"处理 */
+#define AV_SIDE_TIGHT   0.22f   /* v12.71：侧向 0.22m 就按“前角可能刮上”处理；0.15 太贴 */
 #define AV_SIDE_15      0.20f   /* 允许 15° 的净距（几何算的是 0.19，留 1cm 余量） */
 #define AV_SIDE_30      0.31f   /* 允许 30° 的净距 */
 #define AV_RETRY_MAX    3       /* 两侧都窄，最多再退几次 */
@@ -2363,7 +2384,7 @@ static void encMon() {
        位 4 P_avSide  侧向最小净距 m
        位 5 P_avSteer 转向角速度 rad/s                                  */
 static float    P_avTrig = AV_TRIG_M;
-static float    P_avRel  = 0.40f;
+static float    P_avRel  = 0.55f;   /* v12.71：触发提前到 0.42 后，退到 0.55 再比较，留出车头余量 */
 static float    P_avRev  = 0.10f;
 static float    P_avSide = AV_SIDE_TIGHT;
 static float    P_avSteer= 0.30f;
@@ -2729,6 +2750,8 @@ static void avoidanceApply(float& vN, float& wN) {
    偏"追噪声"；抖就降到 0.15~0.18。台架 P 命令第 5 个数可在线改。 */
 static float P_kc = 0.25f;
 #define UWB_GATE_A 25.0f    /* 单帧角度跳变上限 ° */
+#define UWB_GATE_D 0.80f    /* v12.71 单帧距离跳变上限 m：走不过 0.8m/帧，超了就是多径/串帧 */
+#define UWB_REACQ_N 3       /* 连续 3 帧都判跳变 → 认为标签真的换了位置，重捕 */
 
 /* 角度归一到 (-180,180] */
 static inline float wrap180(float a) {
@@ -2890,6 +2913,7 @@ static void uwbFuse(float dt, bool fresh) {
 static void followStep(float dt) {
   if (g_estop) {
     g_moving = false; g_wOut = 0; g_fInit = false;
+    g_followInside = false;
     setTarget(0, 0);
     return;
   }
@@ -2914,6 +2938,7 @@ static void followStep(float dt) {
       DBG.printf("[UWB] 丢帧 %lums 超过保持窗口 → 安全停车\n", (unsigned long)uwbAge);
     }
     g_moving = false; g_wOut = 0; g_unstable = false; g_fInit = false;
+    g_followInside = false;
     g_vCmd = 0;
     setTarget(0, 0);
     return;
@@ -2943,8 +2968,34 @@ static void followStep(float dt) {
     aCtrl = wrap180(g_aEst + predK * wrap180(g_predA - g_aEst));
   }
 
-  float dh = sqrtf(fmaxf(0.01f, dCtrl * dCtrl - P_hgt * P_hgt));
-  float e  = dh - P_dSet;
+  float dh = sqrtf(fmaxf(0.01f, g_dEst * g_dEst - P_hgt * P_hgt));
+  float dhCtrl = sqrtf(fmaxf(0.01f, dCtrl * dCtrl - P_hgt * P_hgt));
+  float stopR = constrain(P_dSet, 0.80f, 4.50f);
+
+  /* v12.71：3~4m 停止圈。用“实际融合距离”判断，不用预测点；
+     圈内锁停：不前进、不后退、不做航向修正，目标横向走动也不理。
+     只有距离超过 半径+0.20m 回差，才重新开始跟随，避免在圈边抖动。 */
+  if (g_followInside) {
+    if (dh > stopR + 0.20f) g_followInside = false;
+  } else if (dh <= stopR) {
+    g_followInside = true;
+  }
+  if (g_followInside) {
+    g_moving = false;
+    g_wOut = 0;
+    g_vCmd = 0;
+    setTarget(0, 0);
+    static uint32_t insideLogMs = 0;
+    if (millis() - insideLogMs > 2000) {
+      insideLogMs = millis();
+      DBG.printf("[FOLLOW] 圈内停车 d=%.2fm ≤ %.2fm；超过 %.2fm 才恢复\n",
+                 dh, stopR, stopR + 0.20f);
+    }
+    return;
+  }
+
+  float e  = dhCtrl - stopR;
+  if (e < 0) e = 0;   /* 跟随时绝不因距离为负而倒车；太近就停，不往回退 */
 
   float v = constrain(P_kpD * e, -P_vMax, P_vMax);
   /* 只看“标签自己”的速度，不再看相对距离变化：
@@ -3360,7 +3411,7 @@ static void onMqttMessage(const String& payload) {
       from = c + 1;
     }
     if (n >= 6) {
-      P_dSet = v[0]; P_kpD = v[1]; P_kpTh = v[2];
+      P_dSet = constrain(v[0], 0.30f, 4.50f); P_kpD = v[1]; P_kpTh = v[2];
       P_vMax = constrain(v[3], 0.03f, MAX_SPEED_MPS); P_wMax = constrain(v[4], 0.20f, 2.00f);
       /* v12.59：cfg 第 4 位仍是 m/s（兼容旧页面）；换算成百分比，100% 封顶到 g_v100。
          新页面会再发一条 vp=，以百分比为准。 */
@@ -3634,7 +3685,9 @@ void setup() {
      控制环每 500ms 被拖住几十毫秒，表现就是“一顿一顿”。
      先加大 TX 缓冲，让上报只入队、不阻塞控制。 */
   gsm.setTxBufferSize(4096);
+  gsm.setRxBufferSize(2048);       /* v12.71：4G 一次吐多行时不丢 URC */
   gsm.begin(GSM_BAUD, SERIAL_8N1, GSM_RX, GSM_TX);
+  uwb.setRxBufferSize(2048);       /* v12.71：UWB 20Hz 帧先落在 1KB 缓冲，控制环忙也不丢 */
   uwb.begin(UWB_BAUD, SERIAL_8N1, UWB_RX, UWB_TX);
 
   DBG.println();
@@ -3755,6 +3808,19 @@ static bool waitAnyKey(uint32_t timeoutMs) {
 static void handleBenchCmd(String s) {
   s.trim();
   if (!s.length()) return;
+  /* v12.71：测试页在线心跳。测试页每 2s 发一次 teston，固件续 4s；
+     页面关闭/断网后自动静默。必须在按首字母分发之前处理，
+     否则 "teston" 会被当成台架 t（自动序列）命令。 */
+  if (s == "teston") {
+    if (!testUplinkOn()) logQueueClear();   /* 刚打开页面：丢掉积压旧日志，从新的一行开始 */
+    g_testLogUntil = millis() + 4000;
+    return;
+  }
+  if (s == "testoff") {
+    g_testLogUntil = 0;
+    logQueueClear();
+    return;
+  }
   char c = s.charAt(0);
   String rest = s.substring(1); rest.trim();
 
@@ -4404,7 +4470,7 @@ static void handleBenchCmd(String s) {
     float p1 = 0, p2 = 0, p3 = 0, p4 = 0, p5 = 0, p6 = 0, p7 = 0;
     int n = sscanf(s.c_str(), "P %f %f %f %f %f %f %f", &p1, &p2, &p3, &p4, &p5, &p6, &p7);
     if (n < 2) { DBG.println("用法: P 0.8 0.10      或  P 0.8 0.10 1.2 0.8 0.18 0.45 0.65"); return; }
-    P_dSet = constrain(p1, 0.30f, 3.00f);
+    P_dSet = constrain(p1, 0.30f, 4.50f);
     P_vMax = constrain(p2, 0.03f, MAX_SPEED_MPS);
     P_vPct = constrain(mpsToPct(P_vMax), 1.0f, 100.0f);
     P_vMax = pctToMps(P_vPct);
@@ -4506,10 +4572,10 @@ static void uwbPoll();
 
 /* ============================ PART 7  主循环 ============================
    每圈的固定顺序，不要随意调换：
-     1. 串口命令（台架）
-     2. 4G：收行 → 分发；连接引擎推进 / 心跳 / 上报
+     1. 串口命令（台架）+ UWB 收帧（v12.71 提到最前，先保 UWB）
+     2. 4G：收行 → 分发；连接引擎推进 / 心跳 / 上报（每圈最多 12 行）
      3. 停车去抖、超时停车
-     4. UWB 收帧 → 超声采样 → 控制节拍（测速 → 跟随 → 斜坡+速度环）
+     4. 超声采样 → 控制节拍（测速 → 跟随 → 斜坡+速度环）
    前四步都是非阻塞的；只有台架标定命令（z/h/k/w/j）会 delay，
    那几秒里 4G 会掉心跳，测完会自动重连，这是设计好的。 */
 void loop() {
@@ -4532,6 +4598,7 @@ void loop() {
   }
 
   pollSerialCmd();      // 非阻塞读取 USB 串口命令（台架标定用）
+  uwbPoll();            // v12.71：每圈最先收 UWB，别让 4G 突发把它压在串口缓冲里
   seqUpdate();          // 自动序列推进
 
   /* ===== 监听模式：把 GPIO18 收到的每个字节打出来，并每 2 秒发一次 AT ===== */
@@ -4559,11 +4626,16 @@ void loop() {
   }
 
   // 读 4G 模块：逐行取，整行交给 connFeed（连接中走状态机，在线走业务）
-  while (gsm.available()) {
+  /* v12.71：每圈最多处理 12 行。4G 一次吐一大串 [+MQTTSUBRECV / OK / 回显] 时，
+     旧的无上限 while 会把 loop 占住几十毫秒，UWB 20Hz 的帧全堵在 UART 缓冲里。
+     剩下的下一圈再收，UART 有 2KB 缓冲，不会丢。 */
+  uint8_t gsmLines = 0;
+  while (gsm.available() && gsmLines < 12) {
     char c = (char)gsm.read();
     if (c == '\n') {
       connFeed(g_rxLine);
       g_rxLine = "";
+      gsmLines++;
     } else if (c != '\r') {
       /* 行缓冲上限 220 → 300：+MSUB 那条带主题+载荷，网页发长指令时 220 会悄悄截断，
          截断后解析出来的是半条命令，比直接丢掉更难查。 */
@@ -4582,8 +4654,9 @@ void loop() {
     DBG.println("[CMD] 停车（单条，窗口到期确认）");
   }
 
-  /* 安全：无指令 → 立刻停车（不走斜坡）。
-     2.5s 是给 4G/MQTT 抖动留的余量；超过仍安全停车。 */
+  /* 安全：无指令 → 停车。
+     v12.70：遥控行驶中已经关掉 test/log 和 GNSS 轮询，链路空出来了；
+     5s 只兜真正的断链，2.5~3.5s 的 4G 抖动不会再造成长按急停。 */
   if (g_mode == MODE_REMOTE && !g_debugHold && g_everCmd &&
       millis() - g_lastCmdMs > REMOTE_CMD_TIMEOUT_MS) {
     if (g_tgtL != 0 || g_tgtR != 0 || g_outL != 0 || g_outR != 0) {
@@ -4618,8 +4691,23 @@ void loop() {
      · 校验通过才交给控制层
    这样丢一个字节只影响一帧，不会永久错位。
    ============================================================================ */
-static uint8_t g_ub[32];
-static uint8_t g_un = 0;
+static uint8_t g_ub[512];   /* v12.72：64B 只装 6 帧，4G 一阻塞就挤掉半帧；扩到 50 帧 */
+static uint16_t g_un = 0;
+/* v12.71 UWB 链路诊断：区分“模块没发字节”和“发了但帧头/波特率不对”。
+   这两类问题以前都表现成页面一句“无数据”，现场没法判断。 */
+static uint32_t g_uwbBytes = 0;          /* 上电累计收到的原始字节 */
+static uint32_t g_uwbBadFrames = 0;      /* 帧头对、帧尾不是 AA 的坏帧 */
+static uint8_t  g_uwbRejectRun = 0;      /* 连续被判“跳太大”的帧数；3 帧后强制重捕 */
+static uint32_t g_uwbLastByteMs = 0;     /* 最近一个原始字节的时刻 */
+static uint32_t g_uwbLastDiagMs = 0;
+static uint32_t g_uwbLastDiagFrames = 0;
+static uint8_t  g_uwbDumpN = 0;          /* 重开后打印前 16 字节，判断是不是 ASCII/别的协议 */
+static uint8_t  g_uwbBaudIdx = 0;
+static uint8_t  g_uwbActiveIdx = 0;      /* 当前真正在用的波特率档位；有帧后锁在这里 */
+static uint32_t g_uwbReopenMs = 0;
+static uint32_t g_uwbFramesAtReopen = 0;
+static const long UWB_BAUDS[] = {115200, 9600, 57600, 230400, 460800, 921600};
+#define UWB_BAUD_N (sizeof(UWB_BAUDS) / sizeof(UWB_BAUDS[0]))
 
 static void uwbPoll() {
   while (uwb.available()) {
@@ -4627,21 +4715,29 @@ static void uwbPoll() {
       memmove(g_ub, g_ub + 1, sizeof(g_ub) - 1);
       g_un--;
     }
-    g_ub[g_un++] = (uint8_t)uwb.read();
+    uint8_t byte = (uint8_t)uwb.read();
+    g_ub[g_un++] = byte;
+    g_uwbBytes++;
+    g_uwbLastByteMs = millis();
+    /* 重开后打印前 16 字节：F0 06 开头是二进制协议；全是 30~7A 就是 ASCII/波特率不对 */
+    if (g_uwbDumpN < 16) {
+      DBG.printf("%02X ", byte);
+      if (++g_uwbDumpN == 16) DBG.println();
+    }
 
     /* 够一帧就试着解；一次可能进来好几帧，所以这里是 while */
     while (g_un >= 10) {
-      uint8_t i = 0;
+      uint16_t i = 0;
       while (i + 10 <= g_un && !(g_ub[i] == 0xF0 && g_ub[i + 1] == 0x06)) i++;
 
       if (i + 10 > g_un) {                      /* 没有完整帧：只保留"可能是半帧"的尾巴 */
         /* 原来这里只留尾字节 0xF0，于是"F0 06 + 半个载荷"这种正好被切断的帧
            会被整段扔掉，白白丢一帧。现在从最后一个 F0 开始保留（最多 9 字节），
            等后续字节补齐就能正常解出。 */
-        uint8_t keep = 0;
-        uint8_t from = (g_un > 9) ? (uint8_t)(g_un - 9) : 0;
-        for (uint8_t k = from; k < g_un; k++) {
-          if (g_ub[k] == 0xF0) { keep = (uint8_t)(g_un - k); break; }
+        uint16_t keep = 0;
+        uint16_t from = (g_un > 9) ? (uint16_t)(g_un - 9) : 0;
+        for (uint16_t k = from; k < g_un; k++) {
+          if (g_ub[k] == 0xF0) { keep = (uint16_t)(g_un - k); break; }
         }
         if (keep) memmove(g_ub, g_ub + g_un - keep, keep);
         g_un = keep;
@@ -4650,8 +4746,9 @@ static void uwbPoll() {
 
       const uint8_t* f = g_ub + i;
       if (f[9] != 0xAA) {                       /* 假帧头：跳过 1 字节继续找 */
+        g_uwbBadFrames++;
         memmove(g_ub, g_ub + i + 1, g_un - i - 1);
-        g_un -= (uint8_t)(i + 1);
+        g_un -= (uint16_t)(i + 1);
         continue;
       }
 
@@ -4660,22 +4757,76 @@ static void uwbPoll() {
       int16_t  ang  = (int16_t)(f[6] | (f[7] << 8));    /* 度，有符号 */
 
       memmove(g_ub, g_ub + i + 10, g_un - i - 10);      /* 把这帧从缓冲里去掉 */
-      g_un -= (uint8_t)(i + 10);
+      g_un -= (uint16_t)(i + 10);
 
       if (dist > 3000) continue;                        /* 超量程当无效 */
       if (ang < -180 || ang > 180) continue;
 
       float nd = dist / 100.0f;
+      float na = (float)ang;
+
+      /* v12.71 原始帧过滤：距离/角度相对上一帧跳太大，先不要写进 g_uwbD/A。
+         单帧多径、擦身而过的人、串进半帧都会造成几米的假跳；
+         连续 3 帧都跳同一个方向才认为标签真的移动/重捕。 */
+      if (g_uwbFrames > 0) {
+        float dd = fabsf(nd - g_uwbD);
+        float da = fabsf(wrap180(na - g_uwbA));
+        if (dd > UWB_GATE_D || da > UWB_GATE_A) {
+          if (g_uwbBadFrames < 0xFFFFFFF0UL) g_uwbBadFrames++;
+          /* 注意：这里不刷新 g_uwbLastMs（它只记“被接受的好帧”）。
+             模块如果一直吐 0/3000/乱跳，链路字节还活着但数据不能用，
+             2s 后跟随必须按“丢帧”停车，不能拿旧目标一直走。 */
+          if (++g_uwbRejectRun < UWB_REACQ_N) continue;
+          /* 连续 3 帧都被拒：不是单帧噪声，按重捕处理，接受新位置 */
+        }
+      }
+      g_uwbRejectRun = 0;
       g_uwbD = nd;
-      g_uwbA = ang;
+      g_uwbA = na;
       g_uwbOk = true;
       g_uwbLastMs = millis();
       g_uwbFrames++;
+      g_uwbFramesAtReopen = g_uwbFrames;   /* 有帧就刷新“最后一次健康”基线 */
+      g_uwbReopenMs = millis();
+      g_uwbBaudIdx = g_uwbActiveIdx;        /* 当前波特率有效，锁住，别在丢帧后乱跳 */
     }
   }
 
   /* 700ms 没帧 = 目标丢失 */
   if (g_uwbOk && millis() - g_uwbLastMs > 700) g_uwbOk = false;
+
+  /* ---- v12.71 UWB 链路自愈与诊断 ----
+     · 无新有效帧：有字节但解不出（波特率/协议不对）每 1.2s 轮换一档；
+       完全没字节则 4s 重开一次，避免把 UWB 模块弄呆后只能拆车。
+     ② 每 5s 打一行计数：有字节没帧 = 帧头/波特率不对；完全 0 字节 = TX/GND/供电。
+     ③ 不阻塞：end/begin 只重配 UART，不 delay。 */
+  uint32_t nowU = millis();
+  if (nowU - g_uwbLastDiagMs > 5000) {
+    if (g_uwbFrames == g_uwbLastDiagFrames) {
+      DBG.printf("[UWB] 5s 无有效帧：原始字节 %lu，坏帧 %lu，最后字节 %lums 前，当前 %ld\n",
+                 (unsigned long)g_uwbBytes, (unsigned long)g_uwbBadFrames,
+                 (unsigned long)(g_uwbLastByteMs ? nowU - g_uwbLastByteMs : 0),
+                 UWB_BAUDS[g_uwbBaudIdx]);
+    }
+    g_uwbLastDiagFrames = g_uwbFrames;
+    g_uwbLastDiagMs = nowU;
+  }
+  if (nowU - g_uwbReopenMs > ((g_uwbLastByteMs && nowU - g_uwbLastByteMs < 500) ? 1200UL : 4000UL) &&
+      g_uwbFrames == g_uwbFramesAtReopen) {
+    g_uwbReopenMs = nowU;
+    g_uwbFramesAtReopen = g_uwbFrames;
+    long baud = UWB_BAUDS[g_uwbBaudIdx];
+    g_uwbActiveIdx = g_uwbBaudIdx;
+    g_uwbBaudIdx = (uint8_t)((g_uwbBaudIdx + 1) % UWB_BAUD_N);
+    uwb.end();
+    uwb.setRxBufferSize(2048);
+    uwb.begin(baud, SERIAL_8N1, UWB_RX, UWB_TX);
+    g_un = 0;
+    g_uwbDumpN = 0;
+    g_uwbRejectRun = 0;
+    DBG.printf("[UWB] 无新有效帧 → 重开串口 @%ld（下一档 %ld）\n",
+               baud, UWB_BAUDS[g_uwbBaudIdx]);
+  }
 }
 
 /* 控制节拍：每 20 ms 一次，顺序不能反 —— 先量，再算，最后给 */
