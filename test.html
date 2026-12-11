@@ -422,14 +422,14 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
       车端固件：<code>esp32_4g_car.ino</code>（Arduino IDE 打开，ESP32 Dev Module，直接上传）。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
       默认 broker：<code>broker.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
-      台架串口：命令发 <code>fcf65430816b/test/cmd</code>，串口回显发 <code>fcf65430816b/test/log</code>；固件要 v12.63 才支持。<br>
+      台架串口：命令走正式 <code>fcf65430816b/cmd</code>，加 <code>bench:</code> 前缀；串口回显发 <code>fcf65430816b/test/log</code>。固件要 v12.65 才支持；v12.64 及以前走旧的 <code>test/cmd</code>。<br>
       合并固件正常使用小车，同时把全量 JSON 发到 <code>fcf65430816b/test/state</code>，控制台和测试页可以同时开。<br>
       国内节点回退：在网址后加 <code>?broker=cn</code>（当前网络到国内节点不通时不要用）。
     </div>
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11x · fw v12.64 · 遥测 + 台架串口</span>
+    <span>TEST LAB · build 2026-12-11y · fw v12.65 · 遥测 + 台架串口</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -447,7 +447,7 @@ const CFG = USE_CN
 const STATE_TOPIC = CFG.topic + '/state';
 const STATE_TOPICS = [STATE_TOPIC, CFG.topic + '/test/state'];
 const CMD_TOPIC = CFG.topic + '/cmd';
-/* 台架串口固定主题：正式/国内节点都使用同一组，固件 v12.63 起支持。 */
+/* 台架串口：v12.65 起走正式 cmd 的 bench: 前缀；保留旧 test/cmd 常量仅作兼容说明。 */
 const BENCH_CMD_TOPIC = 'fcf65430816b/test/cmd';
 const BENCH_LOG_TOPIC = 'fcf65430816b/test/log';
 const $ = id => document.getElementById(id);
@@ -533,7 +533,9 @@ function sendBench(cmd){
     renderBench();
   }
   appendBench('> ' + cmd, 'tx');
-  S.cli.publish(BENCH_CMD_TOPIC, cmd, {qos:0}, err => {
+  /* v12.65：台架命令走正式 cmd，加 bench: 前缀。
+     不再依赖 test/cmd 的第二个订阅，M/K 不会“发了但没到”。 */
+  S.cli.publish(CMD_TOPIC, 'bench:' + cmd, {qos:0}, err => {
     if(err) appendBench('发送失败：' + (err.message || err), 'err');
   });
   if(S.benchHist[S.benchHist.length - 1] !== cmd) S.benchHist.push(cmd);
@@ -900,7 +902,7 @@ function connect(){
         const sub = '正式 state + test/state';
         link('online','已订阅 ' + sub);
         log('已连接 ' + CFG.host + ' 并订阅遥测 + 台架日志', 'ok');
-        appendBench('已连接，台架串口就绪（固件 v12.63）', 'sys');
+        appendBench('已连接，台架串口就绪（固件 v12.65：bench: 走正式 cmd）', 'sys');
       }
     });
   });
