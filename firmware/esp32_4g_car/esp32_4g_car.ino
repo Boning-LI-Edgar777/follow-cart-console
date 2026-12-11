@@ -3091,8 +3091,10 @@ static void followStep(float dt) {
   float v = constrain(P_kpD * e, -P_vMax, P_vMax);
   /* 只看“标签自己”的速度，不再看相对距离变化：
      车自己往人身上走也会让距离变小，如果拿相对距离判“人还在走”，
-     车会永远认为目标在动，到了跟前也不肯停。 */
-  bool targetMoving = uwbLost || (g_predConf > 0 &&
+     车会永远认为目标在动，到了跟前也不肯停。
+     UWB 短暂断帧（220ms~保持窗口）先按“还在动”处理，避免因为一两帧慢就停。 */
+  bool targetMoving = (uwbAge > 220 && uwbAge <= UWB_HOLD_MS) || uwbLost ||
+                      (g_predConf > 0 &&
                        (fabsf(g_tagVd) > 0.08f || fabsf(g_tagVa) > 6.0f));
   float holdBand    = fmaxf(P_band, 0.03f);
 
