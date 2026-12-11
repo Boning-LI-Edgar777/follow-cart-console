@@ -429,7 +429,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11z5 · fw v12.70 · 遥测 + 台架串口</span>
+    <span>TEST LAB · build 2026-12-11z6 · fw v12.71 · 遥测 + 台架串口</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -543,6 +543,13 @@ function sendBench(cmd){
   S.benchIdx = S.benchHist.length;
   const input = $('benchIn');
   if(input) input.value = '';
+}
+/* v12.71：测试页在线心跳。只有在测试页打开时才让固件上传 test/log；
+   页面关掉后固件 4s 自动静默，给 UWB/超声/控制让出 4G 带宽。 */
+let testPingTimer = 0;
+function testPing(){
+  if(!S.cli || !S.connected) return;
+  S.cli.publish(CMD_TOPIC, 'bench:teston', {qos:0});
 }
 function setPill(id, text, cls){
   const el = $(id); if(!el) return;
@@ -906,7 +913,9 @@ function connect(){
         const sub = '正式 state + test/state';
         link('online','已订阅 ' + sub);
         log('已连接 ' + CFG.host + ' 并订阅遥测 + 台架日志', 'ok');
-        appendBench('已连接，台架串口就绪（固件 v12.70：遥控静默上行 + bench: 正式链）', 'sys');
+        appendBench('已连接，台架串口就绪（固件 v12.71：测试上行按需开启）', 'sys');
+        testPing();
+        if(!testPingTimer) testPingTimer = setInterval(testPing, 2000);
       }
     });
   });
@@ -982,7 +991,12 @@ $('btnExport').addEventListener('click', () => {
   log('已导出当前帧 JSON');
 });
 window.addEventListener('resize', () => { scheduleRender(); });
-window.addEventListener('beforeunload', () => { if(S.cli){ try{ S.cli.end(true); }catch(e){} } });
+window.addEventListener('beforeunload', () => {
+  if(S.cli){
+    try{ S.cli.publish(CMD_TOPIC, 'bench:testoff', {qos:0}); }catch(e){}
+    try{ S.cli.end(true); }catch(e){}
+  }
+});
 
 // 测试/演示入口：只在控制台调用，页面不显示假数据按钮
 window.__lab = { ingest, render, state:S, connect, disconnect, sendBench, appendBench,

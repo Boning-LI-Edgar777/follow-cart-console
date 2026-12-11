@@ -923,17 +923,17 @@ footer kbd{
         <input type="range" id="p4" min="1" max="100" step="1" value="100"></div>
       <div class="prow"><div class="lbl"><span>全车限速 — 所有模式的速度上限</span><b><span id="p17v">100</span>%</b></div>
         <input type="range" id="p17" min="1" max="100" step="1" value="100"></div>
-      <div class="prow"><div class="lbl"><span>加减速反应 — 大=跟得紧，小=柔和</span><b id="p2v">2.0</b></div>
-        <input type="range" id="p2" min="0.2" max="3" step="0.1" value="2.0"></div>
+      <div class="prow"><div class="lbl"><span>加减速反应 — 大=跟得紧，小=柔和</span><b id="p2v">2.4</b></div>
+        <input type="range" id="p2" min="0.2" max="3" step="0.1" value="2.4"></div>
       <div class="prow"><div class="lbl"><span>转向灵活 — 大=转弯快，左右晃就调小</span><b id="p3v">0.55</b></div>
         <input type="range" id="p3" min="0.2" max="2" step="0.05" value="0.55"></div>
-      <div class="prow"><div class="lbl"><span style="color:var(--accent)">触发距离 — 前方近到这么远就后退</span><b><span id="p12v">0.30</span> m</b></div>
-        <input type="range" id="p12" min="0.20" max="0.50" step="0.01" value="0.30"></div>
+      <div class="prow"><div class="lbl"><span style="color:var(--accent)">触发距离 — 前方近到这么远就后退</span><b><span id="p12v">0.42</span> m</b></div>
+        <input type="range" id="p12" min="0.20" max="0.50" step="0.01" value="0.42"></div>
 
       <details style="margin-top:14px;border-top:1px solid var(--line2);padding-top:10px">
         <summary style="cursor:pointer;font-size:11.5px;color:var(--muted);user-select:none">高级参数（避障细节 / 几何，一般不用动）</summary>
-        <div class="prow" style="margin-top:10px"><div class="lbl"><span>后退到这么远才允许转</span><b><span id="p13v">0.40</span> m</b></div>
-          <input type="range" id="p13" min="0.30" max="0.90" step="0.01" value="0.40"></div>
+        <div class="prow" style="margin-top:10px"><div class="lbl"><span>后退到这么远才允许转</span><b><span id="p13v">0.55</span> m</b></div>
+          <input type="range" id="p13" min="0.30" max="0.90" step="0.01" value="0.55"></div>
         <div class="prow"><div class="lbl"><span>后退速度</span><b><span id="p14v">33</span>%</b></div>
           <input type="range" id="p14" min="1" max="100" step="1" value="33"></div>
         <div class="prow"><div class="lbl"><span>侧向最小净距 — 低于它不再转，只后退</span><b><span id="p18v">0.15</span> m</b></div>
@@ -981,7 +981,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-11r5 · fw v12.70</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-11r6 · fw v12.71</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -999,8 +999,8 @@ const PREFIX    = 'web-';
 const CAR = { B:0.48, L:0.45, W:0.35, VMAX:0.450, TAU:0.12, DEAD:0.04 };
 /* v12.59：100% = 两轮共用的真实满速；车端遥测 v100 会覆盖它 */
 let SPEED100 = 0.305;
-const P = { dSet:1.5, kpD:2.00, kpTh:0.55, vPct:100, vMax:0.305, wMax:1.10, dbD:0.18, dbA:6, fov:360, noise:3.4, hgt:0.5,
-            avTrig:0.30, avRel:0.40, avRev:0.10, avSide:0.15, avSteer:0.30, turnR:0.22, band:0.08, cap:0.305, capPct:100, predT:0.45 };
+const P = { dSet:1.5, kpD:2.40, kpTh:0.55, vPct:100, vMax:0.305, wMax:1.10, dbD:0.18, dbA:6, fov:360, noise:3.4, hgt:0.5,
+            avTrig:0.42, avRel:0.55, avRev:0.10, avSide:0.22, avSteer:0.30, turnR:0.22, band:0.08, cap:0.305, capPct:100, predT:0.45 };
 
 function syncVMax(){
   const raw = P.vPct * 0.01 * SPEED100;
@@ -2871,8 +2871,8 @@ function publish(){
   }
   if(S.mode === 'remote') return;   /* 遥控由下面的 remoteTxTick 定时发，不受 rAF 卡顿影响 */
   const now = performance.now();
-  /* v12.70：遥控下行 5Hz。4G 模块是半双工 AT 通道，10Hz velp 和海量上行抢队列，
-     实测会出现 2.5s 收不到任何指令；固件同时把遥控行驶中的 test/log 全关。 */
+  /* v12.71：遥控下行 10Hz。固件已把 test/log 默认静默、遥控行驶中全关，
+     4G 只跑 velp + 1Hz 紧凑 state，10Hz 不会再把链路塞死。 */
   if(now - lastPub < 200){ return; }
   lastPub = now;
   /* 空闲控制台闭嘴：没在运行的窗口不再每 100ms 发 "0,0"，
@@ -2899,15 +2899,14 @@ const keys = ()=>({
   r:keysDown['d']||keysDown['arrowright']||touch.r
 });
 
-/* 遥控专用发送定时器：不再等 requestAnimationFrame。
-   手机锁屏、页面切到后台、绘制卡顿时，rAF 会被降频；velp 一断，
-   车端 3.5s 看门狗就认为丢链。这里固定 5Hz，并且直接读 keys()，
-   松手立刻发 0，不依赖上一帧的 S.cmdL。 */
+/* 遥控专用发送：不再等 requestAnimationFrame。
+   v12.71 改为 10Hz（100ms）并支持按键/松手立即发一帧：
+   4G 下行只保留 velp，测试日志默认静默，带宽足够；手一按车就走，不用等下一拍。 */
 let remoteTxAt = 0;
-setInterval(()=>{
-  if(!cli || !S.link || S.override || S.mode !== 'remote' || !S.running) return;
+function remoteSendNow(force){
+  if(!cli || !S.link || S.override || S.mode !== 'remote' || !S.running) return false;
   const now = performance.now();
-  if(now - remoteTxAt < 200) return;
+  if(!force && now - remoteTxAt < 100) return false;
   remoteTxAt = now;
   const k = keys();
   let v = 0, w = 0;
@@ -2924,7 +2923,9 @@ setInterval(()=>{
   const vrp = S.cmdR * CAR.VMAX / SPEED100 * 100;
   cli.publish(TOPIC_CMD, 'velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
   S.lastPubAt = Date.now();
-}, 100);
+  return true;
+}
+setInterval(()=>remoteSendNow(false), 50);
 
 addEventListener('keydown', e=>{
   /* 在搜索框/参数输入框里打字时，WASD、空格、1/2/3、[ ] 都不能触发驾驶或模式切换；
@@ -2942,6 +2943,7 @@ addEventListener('keydown', e=>{
   const k = e.key.toLowerCase();
   if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
     e.preventDefault(); keysDown[k]=true;
+    remoteSendNow(true);
     /* 默认暂停：按键不再静默无效，明确提示为什么不动 */
     if(!S.running && !S.override && Date.now()-lastPausedHint > 1500){
       lastPausedHint = Date.now();
@@ -2955,8 +2957,8 @@ addEventListener('keydown', e=>{
   if(k==='2') setMode('nav');
   if(k==='3') setMode('remote');
 });
-addEventListener('keyup', e=>{ keysDown[e.key.toLowerCase()]=false; });
-addEventListener('blur', ()=>{ for(const k in keysDown) keysDown[k]=false; });
+addEventListener('keyup', e=>{ keysDown[e.key.toLowerCase()]=false; remoteSendNow(true); });
+addEventListener('blur', ()=>{ for(const k in keysDown) keysDown[k]=false; remoteSendNow(true); });
 
 /* 接管时的"失联保命"：页面被切走/锁屏/关闭，直接退出接管并补一条 stop；
    就算这条没发出去，车端 3 秒无指令看门狗也会停。 */
@@ -3190,6 +3192,7 @@ document.querySelectorAll('#pad button').forEach(b=>{
     /* 默认暂停：方向键不再"顺带启动"，必须先点「开始」 */
     if(!S.running){ toast('已暂停：先点「开始」再驾驶'); return; }
     touch[k] = true;
+    remoteSendNow(true);              /* v12.71：按下立即发，不等定时器 */
   };
   const release = e=>{
     /* 触摸的 pointerleave 是缩放/手指微动造成的假松手，忽略；靠 pointerup/cancel 结束 */
@@ -3197,6 +3200,7 @@ document.querySelectorAll('#pad button').forEach(b=>{
     if(e) e.preventDefault();
     b.classList.remove('hit');
     if(k !== 's') touch[k] = false;
+    remoteSendNow(true);              /* v12.71：松手立即发 0，车不拖 */
     if(e && e.pointerId != null && b.hasPointerCapture && b.hasPointerCapture(e.pointerId)){
       try{ b.releasePointerCapture(e.pointerId); }catch(_){}
     }
