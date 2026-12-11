@@ -407,6 +407,19 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
   height:120px;overflow-y:auto;padding:0 14px 10px;
   font-family:var(--mono);font-size:10.5px;line-height:1.75;color:var(--muted);
 }
+/* 手机端从正式控制台进入测试台的长条入口；桌面端已有 footer 链接，默认隐藏 */
+.lab-entry{
+  display:none;align-items:center;gap:10px;
+  margin:8px 14px 2px;padding:9px 12px;min-height:42px;box-sizing:border-box;
+  border:1px solid rgba(255,107,44,.45);border-radius:8px;
+  background:linear-gradient(180deg,rgba(255,107,44,.16),rgba(255,107,44,.06));
+  color:var(--text);text-decoration:none;line-height:1.25;
+}
+.lab-entry:active{background:rgba(255,107,44,.24)}
+.lab-entry-main{display:block;color:var(--accent);font-size:12.5px;font-weight:600}
+.lab-entry-sub{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+.lab-entry-arrow{margin-left:auto;color:var(--accent);font-size:17px}
+@media (max-width:860px){ .lab-entry{display:flex} }
 #log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #log b{color:var(--accent);font-weight:400}
 .params{display:none;padding:0 14px 10px}
@@ -873,6 +886,10 @@ footer kbd{
         <button class="btn mini" id="btnShot" title="保存当前轨迹为图片">保存轨迹图</button>
       </span>
     </div>
+    <a class="lab-entry" href="./test.html" aria-label="打开测试台，查看遥测和台架串口">
+      <span><b class="lab-entry-main">打开测试台</b><span class="lab-entry-sub">遥测 / 台架串口</span></span>
+      <span class="lab-entry-arrow" aria-hidden="true">→</span>
+    </a>
     <div id="log"></div>
 
     <div class="inject" id="inject">
