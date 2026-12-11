@@ -3059,8 +3059,8 @@ static void followStep(float dt) {
   /* ---- 距离环：连续速度，不再“进圈停、出圈才走” ----
      旧版 stopBand=0.08 / startBand=0.28，人稍微动一下就会停车再起步。
      现在只保留一个 3~8cm 的“真正到点死区”：
-       · 人在走（1.5cm 内有过距离变化）或航向误差 >3° → 至少给 P_vMin 爬行；
-       · 人真的静止且已在死区 → 才允许 v=0（否则会永远顶着人走）。
+       · 人还在走（1.5cm 内有过距离变化）→ 至少给 P_vMin 爬行，边走边修方向；
+       · 人真的静止且已在死区 → 允许 v=0，不在目的地附近为了对齐角度一直爬。
      方向修正始终靠左右轮差速，不靠停车。 */
   /* ---- 预测点：只用短时速度，不改变“到点/避障”的停车条件 ----
      人往远处走：预测距离先变大，速度提前加上去；
@@ -3079,10 +3079,13 @@ static void followStep(float dt) {
   float v = constrain(P_kpD * e, -P_vMax, P_vMax);
   bool targetMoving = (millis() - g_uwbMoveMs < 700) ||
                       (g_predConf > 0 && (fabsf(g_tagVd) > 0.12f || fabsf(g_tagVa) > 8.0f));
-  bool needTurn     = (fabsf(g_aEst) > 3.0f);
   float holdBand    = fmaxf(P_band, 0.03f);
 
-  if (fabsf(e) < holdBand && !targetMoving && !needTurn) {
+  /* 到点判定只看“距离死区 + 标签是否真的在动”，不再看航向误差：
+     人已经停在目标距离附近时，即使标签偏在一侧，也先停住；
+     等人再次走远（目标移动/距离出死区），再边走边把方向修正回来。
+     这样不会在目的地附近为了对齐角度一直爬行。 */
+  if (fabsf(e) < holdBand && !targetMoving) {
     v = 0;                             /* 人停在设定距离上：真正的保持，不是抖动停车 */
   } else if (fabsf(v) < P_vMin) {
     v = (e >= 0.0f) ? P_vMin : -P_vMin; /* 其余情况最低爬行，保证转向有差速可用 */
