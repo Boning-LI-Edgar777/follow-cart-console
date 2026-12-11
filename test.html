@@ -294,12 +294,12 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
       <div class="card-head"><div><span class="eyebrow">04 / DRIVE</span><h2 id="hEnc">编码器 / 速度环</h2></div><span class="pill" id="encPill">等待</span></div>
       <div class="card-body">
         <div class="wheels">
-          <div class="wheel"><div class="lab"><span>左轮</span><span id="encDutyL">—</span></div><div class="spd"><span id="encL">—</span><small>m/s</small></div><div class="bar"><i id="encBarL"></i></div><div class="sub">目标 <span id="encTgtL">—</span> m/s</div></div>
-          <div class="wheel"><div class="lab"><span>右轮</span><span id="encDutyR">—</span></div><div class="spd"><span id="encR">—</span><small>m/s</small></div><div class="bar"><i id="encBarR"></i></div><div class="sub">目标 <span id="encTgtR">—</span> m/s</div></div>
+          <div class="wheel"><div class="lab"><span>左轮</span><span id="encDutyL">—</span></div><div class="spd"><span id="encL">—</span><small>%</small></div><div class="bar"><i id="encBarL"></i></div><div class="sub">目标 <span id="encTgtL">—</span> %</div></div>
+          <div class="wheel"><div class="lab"><span>右轮</span><span id="encDutyR">—</span></div><div class="spd"><span id="encR">—</span><small>%</small></div><div class="bar"><i id="encBarR"></i></div><div class="sub">目标 <span id="encTgtR">—</span> %</div></div>
         </div>
         <dl class="kv">
           <div><dt>总里程</dt><dd><b id="odo">—</b> m</dd></div>
-          <div><dt>左右差</dt><dd><b id="encDiff">—</b> m/s</dd></div>
+          <div><dt>左右差</dt><dd><b id="encDiff">—</b> %</dd></div>
         </dl>
       </div>
       <div class="card-foot"><span>5764 tick/圈 · 20 ms 闭环</span><span id="encAge">—</span></div>
@@ -355,7 +355,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   <details class="help">
     <summary>接入说明 / 主题与固件</summary>
     <div>
-      车端合并固件：<code>ESP32固件_v12.58_跟随连续.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      车端合并固件：<code>ESP32固件_v12.59_百分比.bin</code>，烧录地址 <code>0x10000</code>。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
       默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
       合并固件正常使用小车，同时把全量 JSON 发到 <code>fcf65430816b/test/state</code>，控制台和测试页可以同时开。<br>
@@ -364,7 +364,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11q · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-11r · 只读遥测</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -479,6 +479,7 @@ function parseCompact(raw){
   return {
     __compact:true,
     t:0, up:null, fw:'v' + (fwn / 100).toFixed(2), mode:kv.mode || 'stop', cs:10,
+    v100:n('v100', 0.305),
     s:[hasSonar ? n('s0', 9) : 9, hasSonar ? n('s1', 9) : 9, hasSonar ? n('s2', 9) : 9],
     ok:[hasSonar ? (sk & 1) : 0, hasSonar ? ((sk >> 1) & 1) : 0, hasSonar ? ((sk >> 2) & 1) : 0],
     sonarNa:!hasSonar, sa:0,
@@ -509,7 +510,7 @@ function ingest(raw){
       return false;
     }
     if(!S.last || !S.last.__compact){
-      log('收到正式固件紧凑状态：v12.58 起含 MPU/目标速度/超声波', 'warn');
+      log('收到正式固件紧凑状态：v12.59 起含 MPU/目标速度/超声波', 'warn');
     }
   }
   if(j.__compact && S.jsonAt && nowMs() - S.jsonAt < 1500) return true;   /* 测试构建同时发两种，优先用全量 JSON */
@@ -592,16 +593,20 @@ function renderMag(){
 function renderEnc(){
   const j = S.last, e = j && j.enc;
   if(!e){ setPill('encPill','等待',''); return; }
-  setText('encL', num(e.l, 3)); setText('encR', num(e.r, 3));
-  setText('encTgtL', num(e.tl, 3)); setText('encTgtR', num(e.tr, 3));
+  const v100 = (typeof j.v100 === 'number' && j.v100 > 0.05) ? j.v100 : 0.305;
+  const pct = x => x / v100 * 100;
+  setText('encL', pct(e.l).toFixed(0) + '%');
+  setText('encR', pct(e.r).toFixed(0) + '%');
+  setText('encTgtL', pct(e.tl).toFixed(0) + '%');
+  setText('encTgtR', pct(e.tr).toFixed(0) + '%');
   setText('encDutyL', num(e.d[0] * 100, 0) + '%'); setText('encDutyR', num(e.d[1] * 100, 0) + '%');
   setText('odo', num(e.s, 2));
-  const diff = Math.abs(e.l - e.r);
-  setText('encDiff', num(diff, 3));
-  $('encBarL').style.width = clamp(Math.abs(e.l) / 0.45, 0, 1) * 100 + '%';
-  $('encBarR').style.width = clamp(Math.abs(e.r) / 0.45, 0, 1) * 100 + '%';
+  const diff = Math.abs(pct(e.l) - pct(e.r));
+  setText('encDiff', num(diff, 0));
+  $('encBarL').style.width = clamp(Math.abs(pct(e.l)) / 100, 0, 1) * 100 + '%';
+  $('encBarR').style.width = clamp(Math.abs(pct(e.r)) / 100, 0, 1) * 100 + '%';
   const moving = Math.abs(e.tl) > 0.03 || Math.abs(e.tr) > 0.03;
-  setPill('encPill', moving ? (diff > 0.06 ? '轮速偏差' : '闭环中') : '待机', moving ? (diff > 0.06 ? 'warn' : 'ok') : '');
+  setPill('encPill', moving ? (diff > 5 ? '轮速偏差' : '闭环中') : '待机', moving ? (diff > 5 ? 'warn' : 'ok') : '');
   setText('encAge', moving ? '20 ms 闭环' : '无速度目标');
 }
 function renderUwb(){
@@ -648,6 +653,8 @@ function renderGnss(){
 }
 function renderChecks(){
   const j = S.last, out = [];
+  const v100 = (j && typeof j.v100 === 'number' && j.v100 > 0.05) ? j.v100 : 0.305;
+  const pctTxt = x => (x / v100 * 100).toFixed(0) + '%';
   if(!j){ out.push(['warn','没有遥测','确认车端在线，并且 broker 和主题与固件一致。']); }
   else {
     if(nowMs() - S.at > 3000) out.push(['bad','遥测中断','最后一帧已超过 3 秒；检查 4G、broker 和主题。']);
@@ -662,8 +669,8 @@ function renderChecks(){
     if(!j.mag.ok) out.push(['bad','磁力计离线','检查 GY-271 供电和 I2C；不要贴电机/大电流线。']);
     else if(!j.__compact && typeof j.mag.b === 'number' && (j.mag.b < 5 || j.mag.b > 200)) out.push(['warn','磁场强度异常','|B| = ' + j.mag.b.toFixed(1) + ' µT，检查磁干扰或校准。']);
     if(Math.abs(j.enc.l - j.enc.r) > 0.06 && (Math.abs(j.enc.tl) > 0.03 || Math.abs(j.enc.tr) > 0.03)) out.push(['warn','左右轮速差偏大','先看轮胎打滑、编码器方向和速度环积分。']);
-    if(j.enc.tl > 0.05 && Math.abs(j.enc.l) < 0.005) out.push(['bad','左轮有目标但不转','目标 ' + j.enc.tl.toFixed(2) + ' m/s，实测 0；先查 B 通道/电机线/供电/卡死，再看代码。']);
-    if(j.enc.tr > 0.05 && Math.abs(j.enc.r) < 0.005) out.push(['bad','右轮有目标但不转','目标 ' + j.enc.tr.toFixed(2) + ' m/s，实测 0；先查 A 通道/电机线/供电/卡死，再看代码。']);
+    if(j.enc.tl > 0.05 && Math.abs(j.enc.l) < 0.005) out.push(['bad','左轮有目标但不转','目标 ' + pctTxt(j.enc.tl) + '，实测 0；先查 B 通道/电机线/供电/卡死，再看代码。']);
+    if(j.enc.tr > 0.05 && Math.abs(j.enc.r) < 0.005) out.push(['bad','右轮有目标但不转','目标 ' + pctTxt(j.enc.tr) + '，实测 0；先查 A 通道/电机线/供电/卡死，再看代码。']);
     if(!j.__compact){
       if(!j.uwb.ok || j.uwb.age > 2000) out.push(['warn','UWB 丢帧','标签距离/角度超过 2 秒没更新；检查标签和基站。']);
       else if((j.uwb.g + j.uwb.b) > 20 && j.uwb.b / (j.uwb.g + j.uwb.b) > 0.25) out.push(['warn','UWB 野值偏多','坏帧占比 ' + Math.round(j.uwb.b / (j.uwb.g + j.uwb.b) * 100) + '%，检查遮挡/多径。']);
@@ -727,10 +734,10 @@ function render(){
   if(note){
     note.hidden = !(j && j.__compact);
     if(j && j.__compact) note.textContent = j.mpu.__na
-      ? '当前只收到旧紧凑状态：UWB / 编码器 / GNSS 可用；烧 v12.58 跟随连续固件后才有 MPU、目标速度和超声波。'
+      ? '当前只收到旧紧凑状态：UWB / 编码器 / GNSS 可用；烧 v12.59 百分比固件后才有 MPU、目标速度和超声波。'
       : j.sonarNa
-        ? '当前收到旧版紧凑状态：MPU 可用；烧 v12.58 后超声波和目标速度也会直接进来。'
-        : '当前收到 v12.58 紧凑状态：MPU / 超声波 / 目标速度都可用；只有分星座星数需要全量 JSON。';
+        ? '当前收到旧版紧凑状态：MPU 可用；烧 v12.59 后超声波和目标速度也会直接进来。'
+        : '当前收到 v12.59 紧凑状态：MPU / 超声波 / 目标速度都可用；只有分星座星数需要全量 JSON。';
   }
   renderSonar(); renderMpu(); renderMag(); renderEnc(); renderUwb(); renderGnss(); renderChecks();
   if(j){ $('raw').textContent = JSON.stringify(j, null, 2); }
@@ -830,6 +837,7 @@ if(CFG.autoConnect && !/[?&]noauto=1/.test(location.search)) setTimeout(connect,
 </script>
 </body>
 </html>
+
 
 
 

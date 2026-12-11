@@ -603,13 +603,13 @@ footer kbd{
   /* 模式切换放回顶栏第二行：整行分段控件，比底部标签栏更符合地图工具的视线顺序 */
   .seg{
     position:static;grid-column:1/-1;grid-row:2;
-    width:100%;height:38px;margin:0;padding:0;
+    width:100%;min-width:0;max-width:100%;height:38px;margin:0;padding:0;
     border:1px solid rgba(242,238,230,.18);border-radius:10px;overflow:hidden;
     background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.018));
     box-shadow:inset 0 1px 0 rgba(255,255,255,.045), 0 1px 2px rgba(0,0,0,.22);
     backdrop-filter:none;
   }
-  .seg button{flex:1 1 0;height:36px;margin:0;padding:0 6px;font-size:13px;border-radius:0;letter-spacing:.04em}
+  .seg button{flex:1 1 0;min-width:0;height:36px;margin:0;padding:0 4px;font-size:13px;border-radius:0;letter-spacing:.04em;white-space:nowrap}
   .seg button+button{border-left:1px solid rgba(242,238,230,.10)}
   .seg button.on{
     background:linear-gradient(180deg,#FF7F45 0%,var(--accent) 52%,#F05A1E 100%);
@@ -799,12 +799,12 @@ footer kbd{
     </div>
     <div class="dock" id="dock">
       <button class="dbtn" id="spDown">−</button>
-      <div class="dval"><b id="spNum">0.14</b><span>m/s</span></div>
+      <div class="dval"><b id="spNum">100</b><span>%</span></div>
       <button class="dbtn" id="spUp">+</button>
       <div class="dsep"></div>
-      <button class="dpre" data-v="0.08">慢</button>
-      <button class="dpre on" data-v="0.14">中</button>
-      <button class="dpre" data-v="0.22">快</button>
+      <button class="dpre" data-v="30">慢</button>
+      <button class="dpre" data-v="60">中</button>
+      <button class="dpre on" data-v="100">快</button>
     </div>
 
     <div class="pad" id="pad">
@@ -826,20 +826,24 @@ footer kbd{
       <div class="arrow"></div>
       <div class="node"><div class="k">距离误差</div><div class="v" id="vE">—<small>m</small></div><div class="fx">e = d − d_set</div></div>
       <div class="arrow"></div>
-      <div class="node acc"><div class="k">线速度 v</div><div class="v" id="vV">—<small>m/s</small></div><div class="fx" id="fxV">v = Kp · e</div></div>
+      <div class="node acc"><div class="k">线速度 v</div><div class="v" id="vV">—<small>%</small></div><div class="fx" id="fxV">v = Kp · e</div></div>
       <div class="node acc"><div class="k">角速度 ω</div><div class="v" id="vW">—<small>rad/s</small></div><div class="fx" id="fxW">ω = Kp_θ · e_θ</div></div>
       <div class="arrow"></div>
       <div class="wheels">
-        <div class="wheel"><div class="k">左 m/s</div><div class="v" id="vL">—</div><div class="bar"><i id="bL"></i></div></div>
-        <div class="wheel"><div class="k">右 m/s</div><div class="v" id="vR">—</div><div class="bar"><i id="bR"></i></div></div>
+        <div class="wheel"><div class="k">左 速度%</div><div class="v" id="vL">—</div><div class="bar"><i id="bL"></i></div></div>
+        <div class="wheel"><div class="k">右 速度%</div><div class="v" id="vR">—</div><div class="bar"><i id="bR"></i></div></div>
       </div>
       <div class="wheel real" style="margin-top:8px">
-        <div class="k">目标（车端已下发，m/s）</div>
+        <div class="k">目标速度（%，车端已下发）</div>
         <div class="v" id="vReal" style="font-size:13px">— / —</div>
       </div>
       <div class="wheel real" style="margin-top:6px">
-        <div class="k">实测（编码器，m/s）</div>
+        <div class="k">实测速度（编码器，%）</div>
         <div class="v" id="vEnc" style="font-size:13px">— / —</div>
+      </div>
+      <div class="wheel real" style="margin-top:6px">
+        <div class="k">真实占空比（PWM %）</div>
+        <div class="v" id="vDuty" style="font-size:13px">— / —</div>
       </div>
       <div class="wheel real" style="margin-top:6px">
         <div class="k">里程 / 航向</div>
@@ -896,10 +900,10 @@ footer kbd{
       <div style="font-size:11px;color:var(--accent);font-weight:600;padding:2px 0 6px">常用（平时只动这 6 个）</div>
       <div class="prow"><div class="lbl"><span>跟车距离 — 离人几米跟着</span><b><span id="p1v">1.50</span> m</b></div>
         <input type="range" id="p1" min="0.8" max="3" step="0.05" value="1.5"></div>
-      <div class="prow"><div class="lbl"><span>跟车最快速度</span><b><span id="p4v">0.32</span> m/s</b></div>
-        <input type="range" id="p4" min="0.06" max="0.45" step="0.01" value="0.32"></div>
-      <div class="prow"><div class="lbl"><span>全车限速 — 所有模式的速度上限</span><b><span id="p17v">0.45</span> m/s</b></div>
-        <input type="range" id="p17" min="0.06" max="0.45" step="0.01" value="0.45"></div>
+      <div class="prow"><div class="lbl"><span>跟车最快速度</span><b><span id="p4v">100</span>%</b></div>
+        <input type="range" id="p4" min="1" max="100" step="1" value="100"></div>
+      <div class="prow"><div class="lbl"><span>全车限速 — 所有模式的速度上限</span><b><span id="p17v">100</span>%</b></div>
+        <input type="range" id="p17" min="1" max="100" step="1" value="100"></div>
       <div class="prow"><div class="lbl"><span>加减速反应 — 大=跟得紧，小=柔和</span><b id="p2v">2.0</b></div>
         <input type="range" id="p2" min="0.2" max="3" step="0.1" value="2.0"></div>
       <div class="prow"><div class="lbl"><span>转向灵活 — 大=转弯快，左右晃就调小</span><b id="p3v">0.55</b></div>
@@ -911,8 +915,8 @@ footer kbd{
         <summary style="cursor:pointer;font-size:11.5px;color:var(--muted);user-select:none">高级参数（避障细节 / 几何，一般不用动）</summary>
         <div class="prow" style="margin-top:10px"><div class="lbl"><span>后退到这么远才允许转</span><b><span id="p13v">0.40</span> m</b></div>
           <input type="range" id="p13" min="0.30" max="0.90" step="0.01" value="0.40"></div>
-        <div class="prow"><div class="lbl"><span>后退速度（m/s）</span><b><span id="p14v">0.10</span></b></div>
-          <input type="range" id="p14" min="0.05" max="0.30" step="0.01" value="0.10"></div>
+        <div class="prow"><div class="lbl"><span>后退速度</span><b><span id="p14v">33</span>%</b></div>
+          <input type="range" id="p14" min="1" max="100" step="1" value="33"></div>
         <div class="prow"><div class="lbl"><span>侧向最小净距 — 低于它不再转，只后退</span><b><span id="p18v">0.15</span> m</b></div>
           <input type="range" id="p18" min="0.10" max="0.40" step="0.01" value="0.15"></div>
         <div class="prow"><div class="lbl"><span>转向角速度（0.30 ≈ 30° 用 1.8s）</span><b><span id="p19v">0.30</span> rad/s</b></div>
@@ -956,7 +960,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-11q · fw v12.58</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-11r · fw v12.59</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -972,8 +976,15 @@ const PREFIX    = 'web-';
 
 /* 车辆与控制器参数（与固件一致） */
 const CAR = { B:0.48, L:0.45, W:0.35, VMAX:0.450, TAU:0.12, DEAD:0.04 };
-const P = { dSet:1.5, kpD:2.00, kpTh:0.55, vMax:0.32, wMax:1.10, dbD:0.18, dbA:6, fov:360, noise:3.4, hgt:0.5,
-            avTrig:0.30, avRel:0.40, avRev:0.10, avSide:0.15, avSteer:0.30, turnR:0.22, band:0.08, cap:0.450 };
+/* v12.59：100% = 两轮共用的真实满速；车端遥测 v100 会覆盖它 */
+let SPEED100 = 0.305;
+const P = { dSet:1.5, kpD:2.00, kpTh:0.55, vPct:100, vMax:0.305, wMax:1.10, dbD:0.18, dbA:6, fov:360, noise:3.4, hgt:0.5,
+            avTrig:0.30, avRel:0.40, avRev:0.10, avSide:0.15, avSteer:0.30, turnR:0.22, band:0.08, cap:0.305, capPct:100 };
+
+function syncVMax(){
+  const raw = P.vPct * 0.01 * SPEED100;
+  P.vMax = Math.max(0.02, Math.min(P.cap, raw));
+}
 
 const S = {
   mode:'remote', running:false, link:false, live:false,
@@ -1138,6 +1149,14 @@ function wrapPi(a){ while(a> Math.PI) a-=2*Math.PI; while(a<-Math.PI) a+=2*Math.
 /* 收到一帧真车数据：用编码器里程增量推进真值位姿 */
 function onTelemetry(j){
   const now = performance.now(), R = S.real;
+
+  /* v12.59：车端真实满速作为 100% 基准；实测换了电机/轮径也不用改页面 */
+  if(typeof j.v100 === 'number' && j.v100 > 0.05 && Math.abs(j.v100 - SPEED100) > 0.0005){
+    SPEED100 = j.v100;
+    if(P.capPct >= 99.5) P.cap = SPEED100;   /* 全车限速本来就在 100%，基准变了要跟着走 */
+    syncVMax();
+    paintSpeed();
+  }
 
   /* 速度一阶平滑，压掉编码器量化抖动 */
   const a = 0.45;
@@ -2314,10 +2333,10 @@ function hud(){
       (eD>=0?'+':'')+eD.toFixed(2)+'<small>m</small>';
   $('vE').style.color = eD===null?'':'#'+(Math.abs(eD)<P.dbD?'4FA87A':Math.abs(eD)<0.4?'D9A441':'E4573D');
 
-  /* 车在线就用编码器实测算 v、w，离线才退回本地模型 */
+  /* 车在线就用编码器实测算 v、w；页面速度统一显示为 %（100%=实测真实满速） */
   const v = carOn ? (S.vSm.L+S.vSm.R)/2 : (S.running?S.car.v:0);
   const w = carOn ? (S.vSm.R-S.vSm.L)/CAR.B : (S.running?S.car.w:0);
-  $('vV').innerHTML = v.toFixed(2)+'<small>m/s</small>';
+  $('vV').innerHTML = (SPEED100>0.05 ? (v/SPEED100*100).toFixed(0) : '—')+'<small>%</small>';
   $('vW').innerHTML = w.toFixed(2)+'<small>rad/s</small>';
   $('fxD').textContent = d===null ? '无标签信号' : 'd';
   const kD = document.querySelector('#loop .node .k');
@@ -2325,14 +2344,15 @@ function hud(){
   $('fxV').textContent = 'v = '+P.kpD+' × '+((eD||0)>=0?'+':'')+(eD||0).toFixed(2);
   $('fxW').textContent = 'ω = '+P.kpTh+' × '+(S.sens.a||0).toFixed(1)+'°';
 
-  /* 轮子：显示编码器实测 m/s，不是百分比、不是模型值。
-     没连车时归零，免得留着上次的旧数字骗人。 */
+  /* 轮子：显示编码器实测 %，不是模型值。没连车时归零，免得旧数字骗人。
+     下方另有一张“真实占空比”卡，PWM 执行量单独看。 */
   const mvL = carOn ? S.vSm.L : 0, mvR = carOn ? S.vSm.R : 0;
-  $('vL').textContent = (mvL>=0?'+':'')+mvL.toFixed(2);
-  $('vR').textContent = (mvR>=0?'+':'')+mvR.toFixed(2);
-  const capPct = Math.max(P.cap, 0.05);
-  $('bL').style.width = Math.min(100,Math.abs(mvL)/capPct*100)+'%';
-  $('bR').style.width = Math.min(100,Math.abs(mvR)/capPct*100)+'%';
+  const pL = SPEED100 > 0.05 ? mvL / SPEED100 * 100 : 0;
+  const pR = SPEED100 > 0.05 ? mvR / SPEED100 * 100 : 0;
+  $('vL').textContent = (pL>=0?'+':'')+pL.toFixed(0)+'%';
+  $('vR').textContent = (pR>=0?'+':'')+pR.toFixed(0)+'%';
+  $('bL').style.width = Math.min(100,Math.abs(pL))+'%';
+  $('bR').style.width = Math.min(100,Math.abs(pR))+'%';
   $('bL').style.background = mvL<-0.01 ? 'var(--danger)' : 'var(--accent)';
   $('bR').style.background = mvR<-0.01 ? 'var(--danger)' : 'var(--accent)';
 
@@ -2535,18 +2555,20 @@ function onStateText(txt){
     }
     if(typeof j.vl === 'number' && typeof j.vr === 'number'){
       onTelemetry(j);
-      /* 车端上报的限速 vm：以车为准，滑块跟着同步 */
+      /* 车端上报的限速 vm：以车为准；页面换算成 %，但不改 CAR.VMAX（归一化基准固定 0.45） */
       if(typeof j.vm === 'number' && j.vm > 0.04 && Math.abs(j.vm - P.cap) > 0.004){
-        P.cap = j.vm; CAR.VMAX = j.vm;
-        const sl = $('p17'), sv = $('p17v');
-        if(sl){ sl.value = j.vm; sl.max = Math.max(0.32, j.vm).toFixed(2); }
-        if(sv) sv.textContent = j.vm.toFixed(2);
+        P.cap = j.vm;
+        P.capPct = Math.max(1, Math.min(100, j.vm / SPEED100 * 100));
+        if(P.vPct > P.capPct) P.vPct = P.capPct;
+        syncVMax(); paintSpeed();
       }
-      /* 目标速度：车端下发的归一化值 × 限速，才是真正要它走的 m/s */
+      const toPct = x => (x / SPEED100 * 100);
+      /* 目标速度：优先用固件算好的 vtl/vtr（m/s），旧固件才退回 l×0.45 */
       const el = document.getElementById('vReal');
       if(el){
-        const vm = j.vm || P.cap;
-        el.textContent = (j.l*vm||0).toFixed(2) + ' / ' + (j.r*vm||0).toFixed(2);
+        const tl = (typeof j.vtl === 'number') ? j.vtl : (j.l || 0) * CAR.VMAX;
+        const tr = (typeof j.vtr === 'number') ? j.vtr : (j.r || 0) * CAR.VMAX;
+        el.textContent = (tl>=0?'+':'')+toPct(tl).toFixed(0) + '% / ' + (tr>=0?'+':'')+toPct(tr).toFixed(0) + '%';
       }
       const eo = document.getElementById('vOdo');
       if(eo && typeof j.od === 'number'){
@@ -2555,11 +2577,18 @@ function onStateText(txt){
           ? j.hd.toFixed(0) + '°磁' : (j.th || 0).toFixed(0) + '°';
         eo.textContent = j.od.toFixed(2) + ' m / ' + hs;
       }
-      /* 实测速度：车端 vl/vr 就是编码器算出来的 m/s；两轮差 >5cm/s 标红 */
+      /* 实测速度：编码器 m/s → %；两轮差 >5 个百分点标红 */
       const ee = document.getElementById('vEnc');
       if(ee && typeof j.vl === 'number' && typeof j.vr === 'number'){
-        ee.textContent = j.vl.toFixed(2) + ' / ' + j.vr.toFixed(2);
-        ee.style.color = (Math.abs(j.vl - j.vr) > 0.05) ? '#E4573D' : '';
+        ee.textContent = (j.vl>=0?'+':'')+toPct(j.vl).toFixed(0) + '% / ' + (j.vr>=0?'+':'')+toPct(j.vr).toFixed(0) + '%';
+        ee.style.color = (Math.abs(j.vl - j.vr) > 0.05 * SPEED100 / 0.305) ? '#E4573D' : '';
+      }
+      /* 真实占空比：紧凑 state 的 ul/ur，或全量 JSON 的 d[0]/d[1] */
+      const ed = document.getElementById('vDuty');
+      if(ed){
+        const dl = (typeof j.ul === 'number') ? j.ul : (Array.isArray(j.d) ? j.d[0] : NaN);
+        const dr = (typeof j.ur === 'number') ? j.ur : (Array.isArray(j.d) ? j.d[1] : NaN);
+        ed.textContent = isFinite(dl) ? (dl*100).toFixed(0) + '% / ' + (dr*100).toFixed(0) + '%' : '— / —';
       }
     }
     /* v12.44：磁航向 / 固件导航位姿 */
@@ -2637,12 +2666,14 @@ function sendCfg(){
   cfgTimer = setTimeout(()=>{
     if(!cli || !S.link) return;
     const v = `cfg=${P.dSet.toFixed(2)},${P.kpD.toFixed(2)},${P.kpTh.toFixed(2)},`
-            + `${P.vMax.toFixed(2)},${P.wMax.toFixed(2)},${P.dbD.toFixed(2)},${P.hgt.toFixed(2)},${P.turnR.toFixed(2)},${P.band.toFixed(2)}`;
+            + `${P.vMax.toFixed(3)},${P.wMax.toFixed(2)},${P.dbD.toFixed(2)},${P.hgt.toFixed(2)},${P.turnR.toFixed(2)},${P.band.toFixed(2)}`;
+    const vp = `vp=${Math.round(P.vPct)}`;
     const a = `avd=${P.avTrig.toFixed(2)},${P.avRel.toFixed(2)},${P.avRev.toFixed(2)},`
             + `${P.avSide.toFixed(2)},${P.avSteer.toFixed(2)}`;
     const vc = `vc=${P.cap.toFixed(3)}`;
-    if(vc !== lastVC){ lastVC = vc; cli.publish(TOPIC_CMD, vc); log('全局限速 → ' + P.cap.toFixed(2) + ' m/s'); }
+    if(vc !== lastVC){ lastVC = vc; cli.publish(TOPIC_CMD, vc); log('全车限速 → ' + Math.round(P.capPct) + '%（' + P.cap.toFixed(3) + ' m/s）'); }
     if(v !== lastCfg){ lastCfg = v; cli.publish(TOPIC_CMD, v); }
+    cli.publish(TOPIC_CMD, vp);   /* 100% = 车端 g_v100；cfg 里的 m/s 只是兼容旧页面 */
     if(a !== lastAvd) { lastAvd = a; cli.publish(TOPIC_CMD, a); log('避障参数已下发'); }
     else if(v === lastCfg) { log('参数已下发'); }
   }, 400);
@@ -2824,11 +2855,11 @@ function publish(){
      松手停车由运行中的本窗口发 0 完成；暂停/急停/刚连接仍显式发 stop；
      车端 1.5s/3s 无指令看门狗兜底。 */
   if(!S.running){ return; }
-  /* v12.55：直接发 m/s，不再乘“真车速度系数”。设定 0.22 就是车端目标 0.22，
-     闭环再自己追；以前乘 0.6 会让目标只剩 0.13，页面和设定对不上。 */
-  const vl = Math.max(-1, Math.min(1, S.cmdL)) * CAR.VMAX;
-  const vr = Math.max(-1, Math.min(1, S.cmdR)) * CAR.VMAX;
-  cli.publish(TOPIC_CMD, 'vel=' + vl.toFixed(2) + ',' + vr.toFixed(2));
+  /* v12.59：页面统一发 %，100% = 车端实测真实满速。
+     页面内部仍用 m/s 做差速，最后除 SPEED100 换成百分比。 */
+  const vlp = S.cmdL * CAR.VMAX / SPEED100 * 100;
+  const vrp = S.cmdR * CAR.VMAX / SPEED100 * 100;
+  cli.publish(TOPIC_CMD, 'velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
   S.lastPubAt = Date.now();
 }
 
@@ -3062,7 +3093,8 @@ function overrideTick(){
   const cap = OV_SP + OV_TURN;
   vl = Math.max(-cap, Math.min(cap, vl));
   vr = Math.max(-cap, Math.min(cap, vr));
-  cli.publish(TOPIC_CMD, 'vel=' + vl.toFixed(2) + ',' + vr.toFixed(2));
+  const vlp = vl / SPEED100 * 100, vrp = vr / SPEED100 * 100;
+  cli.publish(TOPIC_CMD, 'velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
 }
 function endOverride(resume){
   if(!S.override) return;
@@ -3172,28 +3204,33 @@ $('cfYes').onclick = ()=>{
   }, 8000);
 };
 
-/* ---------- 速度控制 ---------- */
-const SP_STEP = 0.02, SP_MIN = 0.06, SP_MAX = 0.45;
+/* ---------- 速度控制：页面统一用 %，100% = 车端实测真实满速 ---------- */
+const SP_STEP = 5, SP_MIN = 1, SP_MAX = 100;
 
 function paintSpeed(){
-  const v = P.vMax;
-  $('spNum').textContent = v.toFixed(2);
+  const v = Math.round(P.vPct);
+  $('spNum').textContent = v;
   for(const b of document.querySelectorAll('.dpre')){
-    b.classList.toggle('on', Math.abs((+b.dataset.v) - v) < 0.005);
+    b.classList.toggle('on', Math.abs((+b.dataset.v) - v) < 0.5);
   }
   const p4 = $('p4');
-  if(p4 && Math.abs(+p4.value - v) > 0.001){ p4.value = v; $('p4v').textContent = v.toFixed(2); }
+  if(p4 && Math.abs(+p4.value - v) > 0.01){ p4.value = v; }
+  if($('p4v')) $('p4v').textContent = v;
+  const p17 = $('p17');
+  if(p17 && Math.abs(+p17.value - P.capPct) > 0.01){ p17.value = P.capPct; }
+  if($('p17v')) $('p17v').textContent = Math.round(P.capPct);
 }
 
 function applySpeed(v, doLog){
-  /* 跟随速度不能超过全局限速，否则滑块调大了车也只按限速走 */
-  P.vMax = Math.max(SP_MIN, Math.min(SP_MAX, P.cap, Math.round(v*100)/100));
+  /* 跟随速度不能超过全车限速（两者都是 %） */
+  P.vPct = Math.round(Math.max(SP_MIN, Math.min(SP_MAX, P.capPct, v)));
+  syncVMax();
   paintSpeed();
-  if(doLog) log('速度 → ' + P.vMax.toFixed(2) + ' m/s');
+  if(doLog) log('速度 → ' + P.vPct + '%（' + P.vMax.toFixed(3) + ' m/s）');
 }
 
 function nudge(d){
-  applySpeed(P.vMax + d*SP_STEP, true);
+  applySpeed(P.vPct + d*SP_STEP, true);
 }
 
 /* 长按连续调 */
@@ -3223,7 +3260,7 @@ const PARAM_MAP = [
   ['p1','p1v', v=>{ P.dSet=v; },       v=>v.toFixed(2)],
   ['p2','p2v', v=>{ P.kpD=v; },        v=>v.toFixed(1)],
   ['p3','p3v', v=>{ P.kpTh=v; },       v=>v.toFixed(1)],
-  ['p4','p4v', v=>{ applySpeed(v, false); }, v=>v.toFixed(2)],
+  ['p4','p4v', v=>{ applySpeed(v, false); }, v=>Math.round(v)+'%'],
   ['p5','p5v', v=>{ P.wMax=v; },       v=>v.toFixed(1)],
   ['p6','p6v', v=>{ P.dbD=v; },        v=>v.toFixed(2)],
   ['p7','p7v', v=>{ P.dbA=v; },        v=>v.toFixed(0)],
@@ -3232,12 +3269,12 @@ const PARAM_MAP = [
   ['p11','p11v', v=>{ P.hgt=v; },      v=>v.toFixed(2)],
   ['p12','p12v', v=>{ P.avTrig=v; },   v=>v.toFixed(2)],
   ['p13','p13v', v=>{ P.avRel=v; },    v=>v.toFixed(2)],
-  ['p14','p14v', v=>{ P.avRev=v; },    v=>v.toFixed(2)],
+  ['p14','p14v', v=>{ P.avRev=v/100*SPEED100; }, v=>Math.round(v)+'%'],
   ['p18','p18v', v=>{ P.avSide=v; },   v=>v.toFixed(2)],
   ['p19','p19v', v=>{ P.avSteer=v; },  v=>v.toFixed(2)],
   ['p15','p15v', v=>{ P.turnR=v; },    v=>v.toFixed(2)],
   ['p16','p16v', v=>{ P.band=v; },     v=>v.toFixed(2)],
-  ['p17','p17v', v=>{ P.cap=v; CAR.VMAX=v; }, v=>v.toFixed(2)],
+  ['p17','p17v', v=>{ P.capPct=v; P.cap=v/100*SPEED100; if(P.vPct>P.capPct) P.vPct=P.capPct; syncVMax(); paintSpeed(); }, v=>Math.round(v)+'%'],
 ];
 PARAM_MAP.forEach(([id,out,set,fmt])=>{
   const el = $(id);
@@ -3322,5 +3359,6 @@ if('serviceWorker' in navigator){
 </script>
 </body>
 </html>
+
 
 

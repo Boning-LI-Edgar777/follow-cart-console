@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.58：心跳不打断、连续跟随、UWB 短丢保持）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.59：百分比控制/显示、连续跟随、UWB 短丢保持）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -310,9 +310,15 @@ v12.58 2026-12-11  跟随不再被心跳/距离环打断（只做定点修复，
                    ④ 4G 上报加大 UART 发送缓冲，避免 900B 全量 JSON 把控制环卡住；
                    ⑤ 前方 0.9m 外不再无条件限到 0.15m/s，避障限速带加平滑；
                    ⑥ 超声波触发前残高检查 1ms→0.3ms，减少控制拍抖动。
+v12.59 2026-12-11  页面/控制/遥测统一百分比（100%=两轮共用的真实满速 g_v100）：
+                   ① 新增 g_v100（默认 0.305）；遥测带 v100，页面自动同步；
+                   ② 新增 velp=左%,右% 遥控协议，vel= 保留兼容；
+                   ③ 新增 vp=百分比 跟随限速，cfg 第4位仍收 m/s 兼容旧页面；
+                   ④ 新增 H 台架：0→100% 占空比阶跃，测 t90，取 a0/2 临时写入跟随加速；h [秒] 满速测试支持短场地；
+                   ⑤ 页面显示“速度%”与“真实占空比%”两列，直行/后退同目标、转弯差速。
     ======================================================================== */
 
-#define FW_VER "v12.58 跟随连续"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.59 百分比"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
@@ -648,6 +654,10 @@ static const float I_MAX     = 0.45f;   /* 积分限幅，防止憋着不放 */
 static const float DUTY_SLEW = 8.0f;    /* 占空比每秒最多变化（8 → 每 20ms 变 0.16）*/
 static const float V_STOP    = 0.02f;   /* 低于这个速度算"停稳" m/s */
 
+/* v12.59：百分比基准。100% = 两轮都能达到的实际最高速度（取较慢的右轮）。
+   实测后如果满速不是 0.305，只改这一处；页面会从遥测 v100 自动同步。 */
+static float g_v100 = 0.305f;
+
 /* ---- 两个轮子的实时状态：k=0 左轮，k=1 右轮 ---- */
 static float    g_vTgt[2]     = {0, 0};   /* 目标速度 m/s（斜坡后）*/
 static float    g_vNow[2]     = {0, 0};   /* 编码器测出来的速度 m/s */
@@ -660,6 +670,13 @@ static uint32_t g_stallT[2]   = {0, 0};   /* 堵转计时起点 */
 static void setTarget(float l, float r) {
   g_tgtL = constrain(l, -1.0f, 1.0f);
   g_tgtR = constrain(r, -1.0f, 1.0f);
+}
+
+/* 百分比 ↔ 实际 m/s：100% = g_v100（两轮共用的“真实满速”） */
+static float pctToMps(float pct) { return constrain(pct, -100.0f, 100.0f) * 0.01f * g_v100; }
+static float mpsToPct(float mps) { return (g_v100 > 0.01f) ? mps / g_v100 * 100.0f : 0.0f; }
+static void  setTargetPct(float lp, float rp) {
+  setTarget(pctToMps(lp) / MAX_SPEED_MPS, pctToMps(rp) / MAX_SPEED_MPS);
 }
 
 /* 斜坡：让速度朝目标靠，每秒最多变 acc（m/s²）*/
@@ -901,6 +918,16 @@ static void tickMotors(float dt) {
       avoidanceApply(vN, wN);
     }
     mixLR(vN, wN, g_tgtL, g_tgtR);
+  }
+
+  /* ②.5 限速也要“成比例压”，不能只砍外侧轮：
+     否则 100% 直行没事，一转弯外侧轮被 P_vCap 单独削掉，差速就变形了。
+     这里把左右目标按同一比例缩到 P_vCap 以内，转弯半径不变。 */
+  float maxTgt = fmaxf(fabsf(g_tgtL), fabsf(g_tgtR)) * MAX_SPEED_MPS;
+  if (maxTgt > P_vCap && maxTgt > 0.001f) {
+    float s = P_vCap / maxTgt;
+    g_tgtL *= s;
+    g_tgtR *= s;
   }
 
   /* ③ 归一化 → m/s，做加速度限幅；④ 交给速度环算占空比。
@@ -2061,15 +2088,15 @@ static void publishState(uint32_t now) {
   if (!g_ready || now - g_lastPub < 350) return;
   g_lastPub = now;
 
-  char msg[460];      /* v12.55 追加目标速度与超声波，留足余量 */
+  char msg[560];      /* v12.59 追加 v100 百分比基准，留余量防截断 */
   float cmdL = constrain(g_tgtL * MAX_SPEED_MPS, -P_vCap, P_vCap);
   float cmdR = constrain(g_tgtR * MAX_SPEED_MPS, -P_vCap, P_vCap);
   int  sk   = (g_sOk[0] ? 1 : 0) | (g_sOk[1] ? 2 : 0) | (g_sOk[2] ? 4 : 0);
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1258,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
-           "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d",
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1259,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
            g_fInit ? g_dEst : g_uwbD,        /* 上报融合值：车"以为"的距离 */
@@ -2080,7 +2107,7 @@ static void publishState(uint32_t now) {
            g_gpsLat, g_gpsLon, g_gpsFix ? 1 : 0, (int)g_gpsSat,
            (int)avStateCode(), (int)g_navEnd, g_gpsCog, g_gpsSpd,
            g_mpuOk ? 1 : 0, g_gyroZ, g_gyroBias,
-           cmdL, cmdR, g_sonar[0], g_sonar[1], g_sonar[2], sk);
+           cmdL, cmdR, g_sonar[0], g_sonar[1], g_sonar[2], sk, g_v100);
   String c = String("AT+MPUB=\"") + TOPIC_STATE + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[PUB] %s\n", c.c_str()); }
   sendAt(c);
@@ -2093,7 +2120,7 @@ static void publishTestState(uint32_t now) {
   if (!g_ready || now - g_lastPubTest < 500) return;
   g_lastPubTest = now;
 
-  char msg[900];
+  char msg[1024];
   snprintf(msg, sizeof(msg),
            "{\"t\":%lu,\"up\":%lu,\"fw\":\"%s\",\"mode\":\"%s\",\"cs\":%d,"
            "\"s\":[%.2f,%.2f,%.2f],\"ok\":[%d,%d,%d],\"sa\":%lu,"
@@ -2105,7 +2132,7 @@ static void publishTestState(uint32_t now) {
            "\"age\":%lu,\"fd\":%.2f,\"fa\":%.1f},"
            "\"gnss\":{\"fix\":%d,\"src\":%d,\"mode\":%d,\"sat\":%d,\"gps\":%d,\"glo\":%d,\"bds\":%d,"
            "\"hdop\":%.1f,\"la\":%.6f,\"lo\":%.6f,\"cog\":%.1f,\"spd\":%.2f,\"age\":%lu},"
-           "\"nav\":{\"d\":%.2f,\"ne\":%d},\"av\":%d}",
+           "\"nav\":{\"d\":%.2f,\"ne\":%d},\"v100\":%.3f,\"av\":%d}",
            (unsigned long)now, (unsigned long)(now / 1000), FW_VER, modeName(), (int)g_cs,
            g_sonar[0], g_sonar[1], g_sonar[2],
            g_sOk[0] ? 1 : 0, g_sOk[1] ? 1 : 0, g_sOk[2] ? 1 : 0,
@@ -2122,7 +2149,7 @@ static void publishTestState(uint32_t now) {
            (int)g_gpsGpsN, (int)g_gpsGloN, (int)g_gpsBdsN,
            g_gpsHdop, g_gpsLat, g_gpsLon, g_gpsCog, g_gpsSpd,
            (unsigned long)(g_gpsFix ? now - g_gpsFixMs : 0),
-           g_navD, (int)g_navEnd, (int)avStateCode());
+           g_navD, (int)g_navEnd, g_v100, (int)avStateCode());
   String c = String("AT+MPUB=\"") + TOPIC_TEST + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[TESTPUB] %s\n", c.c_str()); }
   sendAt(c);
@@ -2180,7 +2207,8 @@ static float P_kpD  = 2.00f;   // 距离增益：误差 0.1 m → 要 0.20 m/s�
    取 0.55（略多一点跟手）。仿真对比：L=0.48 时 kpTh 0.65 → 轮反转 0.7 次、
    0.55 → 0.3 次，且换向 7.7 → 6.3。 */
 static float P_kpTh = 0.55f;   // 角度增益 1/s：偏 30° → 角速度 0.29 rad/s
-static float P_vMax = 0.320f;   // 最大线速度 m/s：先放到实测满速，别再用 0.22 锁着
+static float P_vPct = 100.0f;   // 跟随速度百分比：100% = g_v100（两轮共用的真实满速）
+static float P_vMax = 0.305f;   // 由 P_vPct 推出，保留 m/s 给距离环/日志用
 static float P_wMax = 1.10f;    // 角速度硬上限 rad/s
 /* cfg= 第 6 位（旧 dbD）已废弃，由下面的 P_band 取代；收下但不存，别再加回变量 */
 static float P_hgt  = 0.50f;   // 基站与标签的高度差 m
@@ -3318,6 +3346,15 @@ static void onMqttMessage(const String& payload) {
     return;
   }
 
+  /* --- 跟随速度百分比：vp=60（100% = 两轮共用的真实满速 g_v100）--- */
+  if (s.startsWith("vp=")) {
+    P_vPct = constrain(s.substring(3).toFloat(), 1.0f, 100.0f);
+    P_vMax = constrain(pctToMps(P_vPct), 0.0f, P_vCap);
+    DBG.printf("[VP] 跟随速度 %.0f%% = %.3f m/s（100%%=%.3f，全车限速 %.3f）\n",
+               P_vPct, P_vMax, g_v100, P_vCap);
+    return;
+  }
+
   if (s.startsWith("cfg=")) {
     float v[9] = {0}; int n = 0, from = 4;
     while (n < 9) {
@@ -3330,6 +3367,10 @@ static void onMqttMessage(const String& payload) {
     if (n >= 6) {
       P_dSet = v[0]; P_kpD = v[1]; P_kpTh = v[2];
       P_vMax = constrain(v[3], 0.03f, MAX_SPEED_MPS); P_wMax = constrain(v[4], 0.20f, 2.00f);
+      /* v12.59：cfg 第 4 位仍是 m/s（兼容旧页面）；换算成百分比，100% 封顶到 g_v100。
+         新页面会再发一条 vp=，以百分比为准。 */
+      P_vPct = constrain(mpsToPct(P_vMax), 1.0f, 100.0f);
+      P_vMax = pctToMps(P_vPct);
       /* v[5] 是老版的"距离死区 dbD"：v12.6 起由 band（第 9 个参数）统一管，
          这里只收下占位、不参与计算，免得网页的 9 元组对不上号。 */
       if (n >= 7) P_hgt = v[6];
@@ -3395,6 +3436,22 @@ static void onMqttMessage(const String& payload) {
 
   /* 急停锁存期间不接受运动指令 */
   if (g_estop) return;
+
+  /* --- 百分比直给：velp=50,50（100% = 两轮共用的真实满速 g_v100）
+         遥控/接管用；跟随/导航仍由车端闭环，不接受这种直给。 --- */
+  if (s.startsWith("velp=")) {
+    int cm = s.indexOf(',', 5);
+    if (cm < 0) return;
+    float lp = s.substring(5, cm).toFloat();
+    float rp = s.substring(cm + 1).toFloat();
+    if (g_distMode || g_seq >= 0 || g_debugHold || g_benchRaw || g_cruise) stopNow();
+    g_stopPending = false;
+    if (g_mode == MODE_STOP) g_mode = MODE_REMOTE;
+    setTargetPct(lp, rp);
+    DBG.printf("[VELP] 左 %.0f%% 右 %.0f%%（%.3f / %.3f m/s）\n",
+               lp, rp, pctToMps(lp), pctToMps(rp));
+    return;
+  }
 
   /* --- 单位是 m/s 的速度直给：vel=0.3,0.3（老协议 "l,r" 的升级版）--- */
   if (s.startsWith("vel=")) {
@@ -3599,8 +3656,8 @@ void setup() {
   DBG.println("#   跟随  F 跟随开关（本地，无心跳不停）| P <距离> <速度> [kpD] [kpTh] 原地调参");
   DBG.println("#         N 本地巡航开关（0.10m/s 前进 + 避障，不用网不用标签，再发 N 停）");
   DBG.println("#         t 自动序列 | s 停 | o 120 120 原始占空比");
-  DBG.println("#   闭环  p 状态表 | n 改参数 | A 跟随加速度 | l 里程清零");
-  DBG.println("#   标定  z 死区扫描 | h 满速 | k 单圈 | d 里程 | y 参数 | c 标定起点");
+  DBG.println("#   闭环  p 状态表 | n 改参数 | A 跟随加速度 | Q 设真实满速 | l 里程清零");
+  DBG.println("#   标定  z 死区扫描 | h [秒] 满速（默认5，小场地发 h 2）| H 0→满速加速（取一半）| k 单圈 | d 里程 | y 参数 | c 标定起点");
   DBG.println("#   其他  i 系统信息 | r 强制重连 | u UWB | e 编码器 | w 引脚活动 | j 引脚自检 | x 避障 | m 4G监听");
   DBG.println("#         G 陀螺监视（三轴 °/s）| U 超声监视（前/左/右，-- = 无回波）| S I2C 扫描 | D MPU 自检");
   DBG.println("#         E 编码器监视（两轮 目标/实测/占空比 + 两轮差，查打滑丢沿）| p 闭环状态快照");
@@ -3967,16 +4024,21 @@ static void handleBenchCmd(String s) {
     DBG.println("----------------------------------------");
     return;
   }
+  if (c == 'H') { accelTest(); return; }
   if (c == 'h') {
+    /* h [秒]：小实验室发 h 2 或 h 3，不用 5 秒跑太远 */
+    float sec = (rest.length() > 0) ? rest.toFloat() : 5.0f;
+    sec = constrain(sec, 1.0f, 5.0f);
     DBG.println();
-    DBG.println("=== 满速测试：全速 5 秒（前方留 2 m 空地）===");
+    DBG.printf("=== 满速测试：全速 %.1f 秒（前方留 %.1f m 空地）===\n", sec, sec * 0.35f + 0.3f);
     stopNow();                       /* 标定前把定距/导航/序列全部停掉 */
     g_mode = MODE_STOP; setTarget(0, 0);
-    long c1a = g_c1, c2a = g_c2;
-    uint32_t t0 = millis();
     setLeftN(1.0f);
     setRightN(1.0f);
-    delay(5000);
+    delay(500);                      /* 先让它起转，测后面的平台段，不把加速段算进满速 */
+    long c1a = g_c1, c2a = g_c2;
+    uint32_t t0 = millis();
+    delay((uint32_t)(sec * 1000.0f > 500 ? sec * 1000.0f - 500 : 500));
     loopReset();
     stopAll();
     float dt = (millis() - t0) / 1000.0f;
@@ -4234,6 +4296,19 @@ static void handleBenchCmd(String s) {
     distStart(m, vmax);
     return;
   }
+  if (c == 'Q') {
+    /* 实测真实满速：Q 0.31；只改百分比基准 g_v100，不动归一化 MAX_SPEED_MPS */
+    float v = 0;
+    if (sscanf(rest.c_str(), "%f", &v) == 1) {
+      g_v100 = constrain(v, 0.10f, 0.60f);
+      if (P_vPct >= 99.5f) P_vCap = g_v100;   /* 100% 基准变了，全车限速也跟上 */
+      P_vMax = constrain(pctToMps(P_vPct), 0.0f, P_vCap);
+    }
+    DBG.printf("[V100] 100%% = %.3f m/s（跟随 %.0f%% = %.3f m/s）\n",
+               g_v100, P_vPct, P_vMax);
+    DBG.println("改法: Q 0.31（先发 h 满速，或看测试页实测峰值）");
+    return;
+  }
   if (c == 'A') {
     /* 跟随加速度：A 看；A 0.8 1.2 改 加速/减速 m/s²（立刻生效，不存 Flash） */
     float u = 0, d = 0;
@@ -4318,6 +4393,8 @@ static void handleBenchCmd(String s) {
     if (n < 2) { DBG.println("用法: P 0.8 0.10      或  P 0.8 0.10 1.2 0.8 0.18"); return; }
     P_dSet = constrain(p1, 0.30f, 3.00f);
     P_vMax = constrain(p2, 0.03f, MAX_SPEED_MPS);
+    P_vPct = constrain(mpsToPct(P_vMax), 1.0f, 100.0f);
+    P_vMax = pctToMps(P_vPct);
     if (n >= 3) P_kpD  = constrain(p3, 0.20f, 3.00f);
     if (n >= 4) P_kpTh = constrain(p4, 0.20f, 2.00f);
     if (n >= 5) P_kc   = constrain(p5, 0.08f, 0.50f);
@@ -4327,6 +4404,74 @@ static void handleBenchCmd(String s) {
     return;
   }
   DBG.println("不认识的命令 —— 发 i 看命令表（常用：g v a b F s p u G S D P）");
+}
+
+/* v12.59：0→满占空比阶跃，测“无斜坡时”的加速度，再取一半。
+   必须在车轮悬空 / 前方至少 2m 无人无障碍时做；默认只临时生效，重启恢复。
+   目的：得到 a0（无加速度限制）后，把跟随/遥控斜坡设成 a0/2。 */
+static void accelTest() {
+  if (g_estop) {
+    DBG.println("[ACC] 急停锁着，先发 N 解除");
+    return;
+  }
+  DBG.println();
+  DBG.println("=== 0→100% 加速测试（车轮悬空最安全；落地请留 2m）===");
+  DBG.println("    2.5s 内直接给 100% 占空比，记录到 90% 满速的时间；");
+  DBG.println("    结果会临时把跟随加速/减速设成实测 a0 的一半。");
+  stopNow();
+  g_mode = MODE_STOP;
+  g_benchRaw = true;
+  setTarget(0, 0);
+  delay(300);
+
+  long r0 = 0, l0 = 0;
+  readTicks(r0, l0);
+  uint32_t t0 = millis();
+  setLeftN(1.0f);
+  setRightN(1.0f);
+
+  float tL = -1, tR = -1, vLmax = 0, vRmax = 0;
+  const float v90 = 0.90f * g_v100;   /* 用两轮共用的真实满速做 90% 门槛，不依赖旧标定 */
+  while (millis() - t0 < 2500) {
+    delay(10);
+    long r1 = 0, l1 = 0;
+    readTicks(r1, l1);
+    float dt = (millis() - t0) / 1000.0f;
+    if (dt < 0.02f) continue;
+    float vL = fabsf((float)(l1 - l0)) * MM_PER_TICK / 1000.0f / dt;
+    float vR = fabsf((float)(r1 - r0)) * MM_PER_TICK / 1000.0f / dt;
+    if (vL > vLmax) vLmax = vL;
+    if (vR > vRmax) vRmax = vR;
+    if (tL < 0 && vL >= v90) tL = dt;
+    if (tR < 0 && vR >= v90) tR = dt;
+    if (tL > 0 && tR > 0) break;
+  }
+
+  setLeftN(0.0f);
+  setRightN(0.0f);
+  stopAll();
+  loopReset();
+  g_benchRaw = false;
+  g_mode = MODE_STOP;
+
+  DBG.printf("[ACC] 实测峰值 左 %.3f / 右 %.3f m/s（标定 左 %.3f / 右 %.3f）\n",
+             vLmax, vRmax, MAX_SPEED_L, MAX_SPEED_R);
+  if (tL <= 0 || tR <= 0) {
+    DBG.println("[ACC] 2.5s 内没到 90% 满速：查电池电压、轮子是否卡住、编码器是否丢数");
+    DBG.println("----------------------------------------");
+    return;
+  }
+  float a0L = v90 / tL;
+  float a0R = v90 / tR;
+  float a0  = fminf(a0L, a0R);          /* 取较慢那只，别让一只轮先冲 */
+  float half = constrain(0.50f * a0, 0.10f, 2.00f);
+  P_accUpF = half;
+  P_accDnF = constrain(half, 0.10f, 3.00f);
+  DBG.printf("[ACC] 到90%%: 左 %.0fms 右 %.0fms → a0 左 %.2f 右 %.2f m/s²\n",
+             tL * 1000.0f, tR * 1000.0f, a0L, a0R);
+  DBG.printf("[ACC] 取一半 = %.2f m/s²；已临时写入跟随加速/减速（重启恢复默认）\n", half);
+  DBG.printf("[ACC] 要固定：A %.2f %.2f   （查看：A）\n", half, half);
+  DBG.println("----------------------------------------");
 }
 
 /* 非阻塞读 USB 串口，绝不能用 readStringUntil（会阻塞 MQTT） */
