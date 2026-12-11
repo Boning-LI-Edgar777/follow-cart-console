@@ -165,6 +165,44 @@ button:focus-visible,summary:focus-visible{outline:2px solid rgba(255,107,44,.7)
 .check-list li b{color:var(--text);font-weight:500}
 .check-list li span{min-width:0}
 .checks-count{font:10px/1.4 var(--mono);color:var(--faint)}
+
+/* bench serial */
+.bench{margin-top:12px;overflow:hidden}
+.bench .panel-head{border-bottom:0}
+.bench-warn{padding:0 14px 8px;font-size:10.5px;line-height:1.65;color:#EAC77F}
+.bench-warn b{color:var(--accent2);font-weight:500}
+.bench-out{
+  margin:0;padding:9px 14px;height:230px;overflow:auto;
+  font:10.5px/1.55 var(--mono);color:#CFC8BC;background:rgba(0,0,0,.18);
+  border-top:1px solid var(--line2);border-bottom:1px solid var(--line2)
+}
+.bench-out .line{display:grid;grid-template-columns:56px 1fr;gap:8px;padding:1px 0}
+.bench-out time{font:9.5px/1.5 var(--mono);color:var(--faint)}
+.bench-out em{font-style:normal;white-space:pre-wrap;word-break:break-word}
+.bench-out .tx em{color:var(--accent2)}
+.bench-out .err em{color:#F3A090}
+.bench-out .sys em{color:var(--faint)}
+.bench-chips{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px 0}
+.bench-chip{
+  border:1px solid var(--line2);background:rgba(255,255,255,.025);border-radius:6px;
+  padding:4px 7px;font:10px/1.3 var(--mono);color:var(--muted);cursor:pointer
+}
+.bench-chip:hover{color:var(--text);border-color:var(--line)}
+.bench-input{display:flex;align-items:center;gap:8px;padding:9px 14px 11px}
+.bench-input .prompt{font:13px/1 var(--mono);color:var(--accent)}
+.bench-input input{
+  flex:1;min-width:0;border:1px solid var(--line);border-radius:7px;
+  background:rgba(0,0,0,.22);color:var(--text);padding:8px 10px;
+  font:12px/1.3 var(--mono);outline:none
+}
+.bench-input input:focus{border-color:rgba(255,107,44,.65);box-shadow:0 0 0 2px rgba(255,107,44,.10)}
+.bench-input input::placeholder{color:var(--faint)}
+@media (max-width:700px){
+  .bench-out{height:190px}
+  .bench-input{flex-wrap:wrap}
+  .bench-input input{flex-basis:100%}
+  .bench-input .btn{width:100%}
+}
 pre#raw{
   margin:0;padding:12px 14px;min-height:112px;max-height:200px;overflow:auto;
   font:10.5px/1.55 var(--mono);color:#CFC8BC;background:rgba(0,0,0,.13);
@@ -222,7 +260,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
       <div class="logo" aria-hidden="true">◈</div>
       <div>
         <h1>跟随小车 <em>SENSOR LAB</em></h1>
-        <p>远程模块测试台 · 只读遥测 · 不参与正式控制</p>
+        <p>远程模块测试台 · 遥测 + 台架串口 · 不参与正式控制</p>
       </div>
     </div>
     <div class="top-actions">
@@ -343,6 +381,27 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
     <ul class="check-list" id="checks"><li>等待第一帧遥测…</li></ul>
   </section>
 
+  <section class="panel bench" aria-labelledby="hBench">
+    <div class="panel-head">
+      <h3 id="hBench">台架串口</h3>
+      <div class="tools"><span class="tiny-tag" id="benchState">未连接</span><button class="btn ghost" id="btnBenchClear" type="button">清空</button></div>
+    </div>
+    <div class="bench-warn">命令与 USB 串口同一套解析；<b>会直接驱动电机，先架空或确认场地安全</b>。标定/按键类命令（z/h/k/w/j）在远程没有物理按键，会等超时。</div>
+    <div class="bench-out" id="benchOut" role="log" aria-live="polite"></div>
+    <div class="bench-chips" aria-label="常用台架命令">
+      <button class="bench-chip" type="button" data-cmd="i">i 信息</button>
+      <button class="bench-chip" type="button" data-cmd="y">y 参数</button>
+      <button class="bench-chip" type="button" data-cmd="u">u 超声</button>
+      <button class="bench-chip" type="button" data-cmd="G">G 陀螺</button>
+      <button class="bench-chip" type="button" data-cmd="s">s 停车</button>
+    </div>
+    <div class="bench-input">
+      <span class="prompt" aria-hidden="true">&gt;</span>
+      <input id="benchIn" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="输入台架命令，回车发送（如 i / y / u / s）" aria-label="台架命令">
+      <button class="btn primary" id="benchSend" type="button">发送</button>
+    </div>
+  </section>
+
   <div class="lower">
     <section class="panel" aria-labelledby="hRaw">
       <div class="panel-head"><h3 id="hRaw">原始遥测</h3><div class="tools"><button class="btn ghost" id="btnCopy" type="button">复制</button><button class="btn ghost" id="btnExport" type="button">导出 JSON</button></div></div>
@@ -357,16 +416,17 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   <details class="help">
     <summary>接入说明 / 主题与固件</summary>
     <div>
-      车端合并固件：<code>ESP32固件_v12.60_预测跟随.bin</code>，烧录地址 <code>0x10000</code>。<br>
+      车端合并固件：<code>ESP32固件_v12.61_台架串口.bin</code>，烧录地址 <code>0x10000</code>。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
       默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
+      台架串口：命令发 <code>fcf65430816b/test/cmd</code>，串口回显发 <code>fcf65430816b/test/log</code>；固件要 v12.61 才支持。<br>
       合并固件正常使用小车，同时把全量 JSON 发到 <code>fcf65430816b/test/state</code>，控制台和测试页可以同时开。<br>
       公共测试节点仍可用：在网址后加 <code>?broker=test</code>（仅用于旧测试固件，数据不保证）。
     </div>
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11s · 只读遥测</span>
+    <span>TEST LAB · build 2026-12-11t · fw v12.61 · 遥测 + 台架串口</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -384,6 +444,9 @@ const CFG = USE_PUBLIC
 const STATE_TOPIC = CFG.topic + '/state';
 const STATE_TOPICS = USE_PUBLIC ? [STATE_TOPIC] : [STATE_TOPIC, CFG.topic + '/test/state'];
 const CMD_TOPIC = CFG.topic + '/cmd';
+/* 台架串口固定主题：正式/公共 broker 都使用同一组，固件 v12.61 起支持。 */
+const BENCH_CMD_TOPIC = 'fcf65430816b/test/cmd';
+const BENCH_LOG_TOPIC = 'fcf65430816b/test/log';
 const $ = id => document.getElementById(id);
 const nowMs = () => Date.now();
 const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
@@ -400,6 +463,7 @@ const srcNames = ['—','NMEA','CGNSINF','CGPSINFO','CGNSSINFO'];
 const S = {
   link:'idle', linkSub:'等待连接', err:'', cli:null, connected:false,
   last:null, at:0, jsonAt:0, rx:0, bad:0, logs:[], checks:[],
+  bench:[], benchHist:[], benchIdx:-1,
   hist:{sonar:[],gyro:[]}
 };
 
@@ -422,6 +486,54 @@ function renderLog(){
     el.appendChild(li);
   }
 }
+function appendBench(text, kind='rx'){
+  S.bench.push({t:new Date(), text:String(text), kind});
+  if(S.bench.length > 400) S.bench.splice(0, S.bench.length - 400);
+  renderBench();
+}
+function renderBench(){
+  const out = $('benchOut'); if(!out) return;
+  const stick = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
+  out.textContent = '';
+  if(!S.bench.length){
+    const empty = document.createElement('div');
+    empty.className = 'line sys';
+    const t = document.createElement('time'); t.textContent = '--:--:--';
+    const em = document.createElement('em'); em.textContent = '连接 broker 后，这里显示 USB 串口回显；输入命令回车发送。';
+    empty.append(t, em); out.appendChild(empty);
+  } else {
+    const frag = document.createDocumentFragment();
+    for(const it of S.bench){
+      const line = document.createElement('div');
+      line.className = 'line ' + (it.kind || 'rx');
+      const t = document.createElement('time');
+      t.textContent = it.t.toLocaleTimeString('zh-CN', {hour12:false});
+      const em = document.createElement('em'); em.textContent = it.text;
+      line.append(t, em); frag.appendChild(line);
+    }
+    out.appendChild(frag);
+  }
+  if(stick) out.scrollTop = out.scrollHeight;
+  const bs = $('benchState');
+  if(bs) bs.textContent = S.connected ? '已连接' : '未连接';
+}
+function sendBench(cmd){
+  cmd = String(cmd || '').trim();
+  if(!cmd) return;
+  if(!S.connected || !S.cli){
+    appendBench('未连接 broker，命令未发送', 'err');
+    return;
+  }
+  appendBench('> ' + cmd, 'tx');
+  S.cli.publish(BENCH_CMD_TOPIC, cmd, {qos:0}, err => {
+    if(err) appendBench('发送失败：' + (err.message || err), 'err');
+  });
+  if(S.benchHist[S.benchHist.length - 1] !== cmd) S.benchHist.push(cmd);
+  if(S.benchHist.length > 50) S.benchHist.shift();
+  S.benchIdx = S.benchHist.length;
+  const input = $('benchIn');
+  if(input) input.value = '';
+}
 function setPill(id, text, cls){
   const el = $(id); if(!el) return;
   el.textContent = text;
@@ -442,6 +554,8 @@ function link(state, sub, detail){
   subEl.textContent = detail || sub || '等待连接';
   $('btnConnect').textContent = state === 'online' ? '断开连接' : state === 'connecting' ? '连接中…' : '连接测试 broker';
   $('btnConnect').disabled = state === 'connecting';
+  const bs = $('benchState');
+  if(bs) bs.textContent = state === 'online' ? '已连接' : state === 'connecting' ? '连接中…' : '未连接';
 }
 function isOnline(){ return S.connected && S.last && (nowMs() - S.at) < 3000; }
 function stale(){ return !S.last || (nowMs() - S.at) > 8000; }
@@ -770,13 +884,15 @@ function connect(){
   c.on('connect', () => {
     if(S.cli !== c) return;
     S.connected = true;
-    c.subscribe(STATE_TOPICS, {qos:0}, err => {
+    const topics = STATE_TOPICS.concat([BENCH_LOG_TOPIC]);
+    c.subscribe(topics, {qos:0}, err => {
       if(S.cli !== c) return;
       if(err){ link('error','订阅失败', err.message); log('订阅失败：' + err.message, 'bad'); }
       else {
         const sub = USE_PUBLIC ? STATE_TOPIC : '正式 state + test/state';
         link('online','已订阅 ' + sub);
-        log('已连接 ' + CFG.host + ' 并订阅遥测', 'ok');
+        log('已连接 ' + CFG.host + ' 并订阅遥测 + 台架日志', 'ok');
+        appendBench('已连接，台架串口就绪（固件 v12.61）', 'sys');
       }
     });
   });
@@ -784,7 +900,7 @@ function connect(){
   c.on('close', () => {
     if(S.cli !== c) return;
     S.connected = false;
-    link('error','连接断开','会自动重连；这里只读遥测，不发控制');
+    link('error','连接断开','会自动重连；台架串口暂不可用');
     log('broker 断开，等待自动重连', 'warn');
   });
   c.on('error', err => {
@@ -793,7 +909,12 @@ function connect(){
     log('broker 错误：' + (err && err.message ? err.message : '未知'), 'bad');
   });
   c.on('message', (topic, payload) => {
-    if(S.cli !== c || !STATE_TOPICS.includes(topic)) return;
+    if(S.cli !== c) return;
+    if(topic === BENCH_LOG_TOPIC){
+      appendBench(payload.toString(), 'rx');
+      return;
+    }
+    if(!STATE_TOPICS.includes(topic)) return;
     ingest(payload.toString());
   });
 }
@@ -813,6 +934,28 @@ function copyText(text){
 
 $('btnConnect').addEventListener('click', () => { S.connected ? disconnect() : connect(); });
 $('btnClear').addEventListener('click', () => { S.logs = []; renderLog(); });
+$('btnBenchClear').addEventListener('click', () => { S.bench = []; renderBench(); });
+$('benchSend').addEventListener('click', () => sendBench($('benchIn').value));
+$('benchIn').addEventListener('keydown', e => {
+  const input = e.currentTarget;
+  if(e.key === 'Enter'){
+    e.preventDefault();
+    sendBench(input.value);
+  } else if(e.key === 'ArrowUp'){
+    e.preventDefault();
+    if(!S.benchHist.length) return;
+    S.benchIdx = Math.max(0, (S.benchIdx < 0 ? S.benchHist.length : S.benchIdx) - 1);
+    input.value = S.benchHist[S.benchIdx] || '';
+  } else if(e.key === 'ArrowDown'){
+    e.preventDefault();
+    if(!S.benchHist.length) return;
+    S.benchIdx = Math.min(S.benchHist.length, (S.benchIdx < 0 ? S.benchHist.length : S.benchIdx) + 1);
+    input.value = S.benchHist[S.benchIdx] || '';
+  }
+});
+document.querySelectorAll('.bench-chip').forEach(btn => {
+  btn.addEventListener('click', () => sendBench(btn.dataset.cmd));
+});
 $('btnCopy').addEventListener('click', () => copyText(S.last ? JSON.stringify(S.last, null, 2) : ''));
 $('btnExport').addEventListener('click', () => {
   if(!S.last){ log('还没有可导出的遥测', 'warn'); return; }
@@ -828,13 +971,15 @@ window.addEventListener('resize', () => { scheduleRender(); });
 window.addEventListener('beforeunload', () => { if(S.cli){ try{ S.cli.end(true); }catch(e){} } });
 
 // 测试/演示入口：只在控制台调用，页面不显示假数据按钮
-window.__lab = { ingest, render, state:S, connect, disconnect, CFG, STATE_TOPIC, STATE_TOPICS, CMD_TOPIC };
+window.__lab = { ingest, render, state:S, connect, disconnect, sendBench, appendBench,
+  CFG, STATE_TOPIC, STATE_TOPICS, CMD_TOPIC, BENCH_CMD_TOPIC, BENCH_LOG_TOPIC };
 
 $('brokerHost').textContent = CFG.host;
 log(USE_PUBLIC
-  ? '测试台就绪：公共测试 broker，只订阅 test/state'
-  : '测试台就绪：正式 broker；兼容正式紧凑 state 和 test/state');
+  ? '测试台就绪：公共测试 broker，订阅 test/state + 台架日志'
+  : '测试台就绪：正式 broker；兼容正式紧凑 state、test/state 和台架串口');
 render();
+renderBench();
 setInterval(() => { if(S.last) scheduleRender(); }, 500);
 if(CFG.autoConnect && !/[?&]noauto=1/.test(location.search)) setTimeout(connect, 600);
 })();

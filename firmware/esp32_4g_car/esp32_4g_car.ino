@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.60：短时轨迹预测、百分比控制/显示、连续跟随）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.61：测试台架串口、短时轨迹预测、百分比控制/显示）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -53,7 +53,53 @@
    现在日志只走 USB 串口 115200，命令也只从串口敲。
    保留 DBG 这个名字（写成宏而不是对象），下面几百处 DBG.xxx 一行都不用动。
    ========================================================================= */
-#define DBG Serial
+/* Arduino 的自动函数原型会插到第一个函数之前；先给连接状态枚举一个
+   前置声明，避免 csEnter(ConnStep) 的原型排在枚举定义前面。 */
+enum ConnStep : uint8_t;
+
+/* v12.61：USB 串口日志同时抄一份到循环队列，供测试台通过 MQTT 看。
+   仍然保留 DBG 这个名字，下面的 DBG.xxx 一行都不用改。
+   注意：这里只“抄行”，不阻塞、不分配大内存；队列满就丢最旧一行。 */
+static const uint8_t LOG_Q_LINES = 24;
+static const uint8_t LOG_Q_LEN   = 180;
+static char    g_logQ[LOG_Q_LINES][LOG_Q_LEN];
+static uint8_t g_logHead = 0;          /* 下一行写到哪 */
+static uint8_t g_logTail = 0;          /* 下一行从哪发 */
+
+static void enqueueSerialLine(const char* s) {
+  if (!s || !*s) return;
+  uint8_t next = (uint8_t)((g_logHead + 1) % LOG_Q_LINES);
+  if (next == g_logTail) g_logTail = (uint8_t)((g_logTail + 1) % LOG_Q_LINES);
+  strncpy(g_logQ[g_logHead], s, LOG_Q_LEN - 1);
+  g_logQ[g_logHead][LOG_Q_LEN - 1] = '\0';
+  g_logHead = next;
+}
+
+class TeePrint : public Print {
+  char     line[LOG_Q_LEN];
+  uint16_t len = 0;
+ public:
+  size_t write(uint8_t c) override {
+    Serial.write(c);
+    if (c == '\r') return 1;
+    if (c == '\n') {
+      line[len] = '\0';
+      if (len) enqueueSerialLine(line);
+      len = 0;
+    } else if (len < sizeof(line) - 1) {
+      line[len++] = (char)c;
+    }
+    return 1;
+  }
+  size_t write(const uint8_t* buf, size_t n) override {
+    size_t k = 0;
+    while (k < n) k += write(buf[k]);
+    return k;
+  }
+  void flush() override { Serial.flush(); }
+};
+static TeePrint g_dbg;
+#define DBG g_dbg
 
 /* ==================== 版本登记（每改一次就在这里加一行）====================
    规矩：动一次代码 = 版本号 +1 + 下面加一行 + 同步改 FW_VER 那一行
@@ -322,9 +368,14 @@ v12.60 2026-12-11  短时轨迹预测（只用现有 UWB/MPU/编码器/超声波
                    ③ 预测可信度 pv：UWB 刚丢/野值多时自动退回融合值，绝不拿旧速度硬外推；
                    ④ 遥测新增 pd/pa/pv，测试页显示预测点；串口新增 [PRED] 审计行；
                    ⑤ MQTT `pred=秒,角度比例`、串口 `P ... 预测秒 角度比例` 可在线调。
+v12.61 2026-12-11  测试台台架串口（不加硬件）：
+                   ① 固件新增订阅 test/cmd，接收与 USB 串口同一套 handleBenchCmd 命令；
+                   ② USB 串口日志经 TeePrint 抄到循环队列，按 test/log 发到测试页（120ms 一行）；
+                   ③ 测试页新增命令输入/历史/输出窗，可直接敲台架命令并同步看串口回显；
+                   ④ 测试页仍只读正式控制主题，不参与正式模式切换。
     ======================================================================== */
 
-#define FW_VER "v12.60 预测跟随"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.61 台架串口"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
@@ -334,6 +385,9 @@ static const char* TOPIC_CMD  = "fcf65430816b/cmd";
 static const char* TOPIC_STATE= "fcf65430816b/state";
 /* 全量测试 JSON 单独走这个主题；正式 state 不变，控制台不需要改。 */
 static const char* TOPIC_TEST = "fcf65430816b/test/state";
+/* 测试台台架串口：网页发命令到 test/cmd，固件把 USB 串口日志发到 test/log。 */
+static const char* TOPIC_TEST_CMD = "fcf65430816b/test/cmd";
+static const char* TOPIC_TEST_LOG = "fcf65430816b/test/log";
 
 /* ==================== 运动参数 ====================
    内核统一用 m/s、m/s²，只有两个地方出现归一化 -1~1：
@@ -430,7 +484,7 @@ HardwareSerial gsm(1);
    否则 Arduino 自动生成的函数原型认不出这个类型）*/
 enum ConnStep : uint8_t {
   CS_BOOT, CS_ATE0, CS_CPIN, CS_CGATT, CS_PURGE,
-  CS_MCONFIG, CS_MIPSTART, CS_MCONNECT, CS_MSGSET, CS_MSUB,
+  CS_MCONFIG, CS_MIPSTART, CS_MCONNECT, CS_MSGSET, CS_MSUB, CS_MSUB2,
   CS_ONLINE, CS_BACKOFF
 };
 
@@ -1682,6 +1736,7 @@ static const char* csName() {
     case CS_MCONNECT: return "MQTT 握手";
     case CS_MSGSET:   return "设上报格式";
     case CS_MSUB:     return "订阅主题";
+    case CS_MSUB2:    return "订阅台架命令";
     case CS_ONLINE:   return "在线";
     case CS_BACKOFF:  return "退避等待";
   }
@@ -1729,6 +1784,12 @@ static void csEnter(ConnStep s) {
       g_csWait = 6000;
       break;
 
+    case CS_MSUB2:
+      /* 第二个业务主题：测试台串口命令。订阅失败不阻塞正式控制。 */
+      g_csCmd = String("AT+MSUB=\"") + TOPIC_TEST_CMD + "\",0";
+      g_csWait = 6000;
+      break;
+
     case CS_ONLINE:
       g_linkUp = true; g_ready = true;
       g_failRound = 0; g_hbMiss = 0; g_pubErr = 0; g_purgeRetry = 0;
@@ -1736,7 +1797,7 @@ static void csEnter(ConnStep s) {
       g_hbT = millis(); g_lastPub = millis();
       if (g_quiet) { g_quiet = false; DBG.println(); }
       DBG.println();
-      DBG.printf(">>> MQTT 就绪  %s:%d  订阅 %s  <<<\n\n", MQTT_HOST, MQTT_PORT, TOPIC_CMD);
+      DBG.printf(">>> MQTT 就绪  %s:%d  订阅 %s + %s  <<<\n\n", MQTT_HOST, MQTT_PORT, TOPIC_CMD, TOPIC_TEST_CMD);
       return;
 
     case CS_BACKOFF: {
@@ -1823,8 +1884,16 @@ static void connOnLine(const String& line) {
       break;
 
     case CS_MSUB:
-      if (line.indexOf("SUBACK") >= 0 || ok) csEnter(CS_ONLINE);
+      if (line.indexOf("SUBACK") >= 0 || ok) csEnter(CS_MSUB2);
       else if (err) csRetry("MSUB 失败");
+      break;
+
+    case CS_MSUB2:
+      if (line.indexOf("SUBACK") >= 0 || ok) csEnter(CS_ONLINE);
+      else if (err) {
+        DBG.println("[TEST] test/cmd 订阅失败：正式控制继续，台架串口不可用");
+        csEnter(CS_ONLINE);
+      }
       break;
 
     default:
@@ -2120,7 +2189,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1260,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1261,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -2184,6 +2253,24 @@ static void publishTestState(uint32_t now) {
   digitalWrite(PIN_LED, !digitalRead(PIN_LED));
 }
 
+/* 把 USB 串口日志的一行发到 test/log。
+   每 120ms 最多发一行，绝不把连发日志塞爆 4G；队列满时丢最旧行。
+   注意：这个函数本身不能再用 DBG 打印，否则会自己抄自己。 */
+static uint32_t g_lastLogPub = 0;
+static void publishSerialLog(uint32_t now) {
+  if (!g_ready || g_logHead == g_logTail) return;
+  if (now - g_lastLogPub < 120) return;
+  g_lastLogPub = now;
+
+  char line[LOG_Q_LEN];
+  strncpy(line, g_logQ[g_logTail], LOG_Q_LEN - 1);
+  line[LOG_Q_LEN - 1] = '\0';
+  g_logTail = (uint8_t)((g_logTail + 1) % LOG_Q_LINES);
+
+  String c = String("AT+MPUB=\"") + TOPIC_TEST_LOG + "\",0,0,\"" + atEscapeQuotes(line) + "\"";
+  sendAt(c);
+}
+
 /* 连接引擎：loop 每转一圈调一次，永不阻塞 */
 static void connTick() {
   uint32_t now = millis();
@@ -2203,6 +2290,7 @@ static void connTick() {
     }
     publishState(now);       /* 正式控制台：紧凑 state */
     publishTestState(now);   /* 测试页：全量 JSON */
+    publishSerialLog(now);   /* 测试页：USB 串口日志，120ms 一行 */
     return;
   }
 
@@ -2220,6 +2308,12 @@ static void connTick() {
   if (now - g_csT < g_csWait) return;
 
   if (g_cs == CS_BOOT || g_cs == CS_BACKOFF) { csEnter(CS_ATE0); return; }
+  if (g_cs == CS_MSUB2) {
+    /* 台架命令订阅超时不能拖垮正式控制：跳过它，直接在线。 */
+    DBG.println("[TEST] test/cmd 订阅超时：正式控制继续，台架串口不可用");
+    csEnter(CS_ONLINE);
+    return;
+  }
   csRetry("等不到回复");
 }
 
@@ -3651,12 +3745,16 @@ static void onMqttMessage(const String& payload) {
 
 /* ======================= 收：一行进来，分给谁 ======================= */
 
+/* 台架命令解析在 PART 6 后面定义；测试台 MQTT 命令要复用同一套解析。 */
+static void handleBenchCmd(String s);
+
 /* +MSUB 的两种格式都兼容：
      带引号：  +MSUB: "fcf65430816b/cmd",9 byte,"0.50,0.50"
      不带引号：+MSUB: "fcf65430816b/cmd",9 byte,0.50,0.50     ← 这个模块实测是这种
    共同点：真正的载荷都在最后一个 "byte," 后面。 */
 static void mqttOnLine(const String& line) {
   String p;
+  bool fromTestCmd = (line.indexOf(TOPIC_TEST_CMD) >= 0);
 
   int b = line.indexOf("byte,");
   if (b >= 0) {
@@ -3673,6 +3771,14 @@ static void mqttOnLine(const String& line) {
   if (p.startsWith("\"") && p.endsWith("\"")) p = p.substring(1, p.length() - 1);
   p.trim();
   if (p.length() == 0) return;
+
+  /* 测试台台架串口：同一套 handleBenchCmd，效果和 USB 串口敲一样。
+     注意：z/h/k/w/j 这类需要按键/标定的命令在 MQTT 下没有物理按键，
+     会按串口超时逻辑等待；测试台优先用 i/y/u/G/s/g/v/P/pred= 这些。 */
+  if (fromTestCmd) {
+    handleBenchCmd(p);
+    return;
+  }
 
   onMqttMessage(p);
 }
@@ -4844,3 +4950,4 @@ static void tickAll() {
  *   MCONNECT 被拒     → CLIENT_ID 撞了（换一个），或 broker 要鉴权
  * 连续 3 轮失败后会静默，只保留台架命令；连上时会打印 ">>> MQTT 就绪 <<<"。
  */
+
