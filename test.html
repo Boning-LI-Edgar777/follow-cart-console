@@ -264,7 +264,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
       </div>
     </div>
     <div class="top-actions">
-      <span class="broker-tag">BROKER · <b id="brokerHost">broker-cn.emqx.io</b></span>
+      <span class="broker-tag">BROKER · <b id="brokerHost">broker.emqx.io</b></span>
       <button class="btn primary" id="btnConnect" type="button">连接 broker</button>
     </div>
   </header>
@@ -418,15 +418,15 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
     <div>
       车端固件：<code>esp32_4g_car.ino</code>（Arduino IDE 打开，ESP32 Dev Module，直接上传）。<br>
       固件源码 / 烧录说明：<a href="https://github.com/Boning-LI-Edgar777/follow-cart-console/tree/main/firmware" target="_blank" rel="noopener">GitHub firmware</a>。<br>
-      默认 broker：<code>broker-cn.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
-      台架串口：命令发 <code>fcf65430816b/test/cmd</code>，串口回显发 <code>fcf65430816b/test/log</code>；固件要 v12.62 才支持。<br>
+      默认 broker：<code>broker.emqx.io</code>；页面同时订阅正式 <code>/state</code> 和测试 <code>/test/state</code>。<br>
+      台架串口：命令发 <code>fcf65430816b/test/cmd</code>，串口回显发 <code>fcf65430816b/test/log</code>；固件要 v12.63 才支持。<br>
       合并固件正常使用小车，同时把全量 JSON 发到 <code>fcf65430816b/test/state</code>，控制台和测试页可以同时开。<br>
-      公共测试节点仍可用：在网址后加 <code>?broker=test</code>（仅用于旧测试固件，数据不保证）。
+      国内节点回退：在网址后加 <code>?broker=cn</code>（当前网络到国内节点不通时不要用）。
     </div>
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11t · fw v12.62 · 遥测 + 台架串口</span>
+    <span>TEST LAB · build 2026-12-11u · fw v12.63 · 遥测 + 台架串口</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -437,14 +437,14 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
 'use strict';
 
 const params = new URLSearchParams(location.search);
-const USE_PUBLIC = params.get('broker') === 'test';
-const CFG = USE_PUBLIC
-  ? {broker:'wss://broker.emqx.io:8084/mqtt', host:'broker.emqx.io', topic:'fcf65430816b/test', autoConnect:true}
-  : {broker:'wss://broker-cn.emqx.io:8084/mqtt', host:'broker-cn.emqx.io', topic:'fcf65430816b', autoConnect:true};
+const USE_CN = params.get('broker') === 'cn';
+const CFG = USE_CN
+  ? {broker:'wss://broker-cn.emqx.io:8084/mqtt', host:'broker-cn.emqx.io', topic:'fcf65430816b', autoConnect:true}
+  : {broker:'wss://broker.emqx.io:8084/mqtt', host:'broker.emqx.io', topic:'fcf65430816b', autoConnect:true};
 const STATE_TOPIC = CFG.topic + '/state';
-const STATE_TOPICS = USE_PUBLIC ? [STATE_TOPIC] : [STATE_TOPIC, CFG.topic + '/test/state'];
+const STATE_TOPICS = [STATE_TOPIC, CFG.topic + '/test/state'];
 const CMD_TOPIC = CFG.topic + '/cmd';
-/* 台架串口固定主题：正式/公共 broker 都使用同一组，固件 v12.62 起支持。 */
+/* 台架串口固定主题：正式/国内节点都使用同一组，固件 v12.63 起支持。 */
 const BENCH_CMD_TOPIC = 'fcf65430816b/test/cmd';
 const BENCH_LOG_TOPIC = 'fcf65430816b/test/log';
 const $ = id => document.getElementById(id);
@@ -889,10 +889,10 @@ function connect(){
       if(S.cli !== c) return;
       if(err){ link('error','订阅失败', err.message); log('订阅失败：' + err.message, 'bad'); }
       else {
-        const sub = USE_PUBLIC ? STATE_TOPIC : '正式 state + test/state';
+        const sub = '正式 state + test/state';
         link('online','已订阅 ' + sub);
         log('已连接 ' + CFG.host + ' 并订阅遥测 + 台架日志', 'ok');
-        appendBench('已连接，台架串口就绪（固件 v12.62）', 'sys');
+        appendBench('已连接，台架串口就绪（固件 v12.63）', 'sys');
       }
     });
   });
@@ -975,9 +975,9 @@ window.__lab = { ingest, render, state:S, connect, disconnect, sendBench, append
   CFG, STATE_TOPIC, STATE_TOPICS, CMD_TOPIC, BENCH_CMD_TOPIC, BENCH_LOG_TOPIC };
 
 $('brokerHost').textContent = CFG.host;
-log(USE_PUBLIC
-  ? '测试台就绪：公共测试 broker，订阅 test/state + 台架日志'
-  : '测试台就绪：正式 broker；兼容正式紧凑 state、test/state 和台架串口');
+log(USE_CN
+  ? '测试台就绪：国内 broker；订阅 state/test-state + 台架日志'
+  : '测试台就绪：全局 broker；兼容正式紧凑 state、test/state 和台架串口');
 render();
 renderBench();
 setInterval(() => { if(S.last) scheduleRender(); }, 500);

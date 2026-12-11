@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.62：测试台架串口、短时轨迹预测、百分比控制/显示）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.63：全局 broker、台架串口、短时轨迹预测、百分比控制/显示）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -104,21 +104,20 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.63 2026-12-11  broker 切换，解决网页一直“重连中”：
+                      ① 当前网络到 broker-cn.emqx.io 的 1883/8084 不可达，DNS 也不稳定；
+                      ② MQTT_HOST 改为 broker.emqx.io:1883，主题和 clientId 不变；
+                      ③ 网页同步改 wss://broker.emqx.io:8084/mqtt，控制逻辑不变。
    v12.62 2026-12-11  台架串口回显补强：
                       ① 日志队列 24→64 行，i 这类长输出不再被截断；
                       ② test/log 回传间隔 120→60ms，命令输出更快到页面；
                       ③ 控制环仍不等待发布，队列满只丢最旧行。
-   v12.61 2026-12-11  测试台台架串口（不加硬件）：
-                      ① 固件新增订阅 test/cmd，接收与 USB 串口同一套 handleBenchCmd 命令；
-                      ② USB 串口日志经 TeePrint 抄到循环队列，按 test/log 发到测试页（120ms 一行）；
-                      ③ 测试页新增命令输入/历史/输出窗，可直接敲台架命令并同步看串口回显；
-                      ④ 测试页仍只读正式控制主题，不参与正式模式切换。
    ======================================================================== */
 
-#define FW_VER "v12.62 台架串口"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.63 全局broker"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
-static const char* MQTT_HOST  = "broker-cn.emqx.io";   // 国内节点（腾讯云上海），比海外快 160ms
+static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
 static const int   MQTT_PORT  = 1883;
 static const char* CLIENT_ID  = "fc-car-01";     // ← 必须唯一
 static const char* TOPIC_CMD  = "fcf65430816b/cmd";
