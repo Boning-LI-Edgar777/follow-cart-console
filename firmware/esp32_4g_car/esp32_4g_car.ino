@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.65：台架走正式链、磁力计静默、短时轨迹预测、百分比控制/显示）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.66：紧凑状态带磁力计原始值、台架走正式链、短时轨迹预测）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -112,18 +112,18 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.66 2026-12-11  正式紧凑状态补磁力计原始值，测试页不再靠全量 JSON：
+                      ① 紧凑 state 增加 mb/mr/mz/ms（|B|、原始角、零偏、符号）；
+                      ② 测试页直接解析这四个字段，断掉全量 JSON 也能显示；
+                      ③ K 的零偏仍写 Flash，重启/重烧后方向基准保持。
    v12.65 2026-12-11  台架命令改走正式 cmd，解决“发 M/K 没反应”：
                       ① 4G 模块的第二个订阅（test/cmd）经常超时/失败；
                       ② 测试台改为向正式 cmd 发 "bench:M/K/C/..."；
                       ③ 固件识别 bench: 前缀，复用同一套台架解析；
                       ④ 仍兼容旧的 test/cmd，订阅成功时照常工作。
-   v12.64 2026-12-11  磁力计标定时不再被周期日志刷屏：
-                      ① 台架 M/C/K 命令执行时，临时静默 [VELP]/[AVD] 周期日志；
-                      ② 执行前清空 64 行旧日志，M 的输出不会被旧刷屏顶掉；
-                      ③ 控制/避障逻辑不变，静默结束后日志自动恢复。
    ======================================================================== */
 
-#define FW_VER "v12.65 台架走正式链"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.66 磁力计原值"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -1936,8 +1936,8 @@ static void publishState(uint32_t now) {
   int  sk   = (g_sOk[0] ? 1 : 0) | (g_sOk[1] ? 2 : 0) | (g_sOk[2] ? 4 : 0);
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
-           "hd=%.1f,mg=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1265,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "hd=%.1f,mg=%d,mb=%.1f,mr=%.1f,mz=%.1f,ms=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1266,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -1946,7 +1946,9 @@ static void publishState(uint32_t now) {
            g_fInit ? g_aEst : g_uwbA,        /* 上报融合值：车"以为"的角度 */
            g_spdL, g_spdR,
            g_odoS, g_odoTh * 57.2958f, g_duty[0], g_duty[1], P_vCap,
-           g_magHd, (g_magOk && g_magSgn != 0) ? 1 : 0, g_posX, g_posY, g_navD,
+           g_magHd, (g_magOk && g_magSgn != 0) ? 1 : 0,
+           g_magB, g_magHdRaw, g_magZero, (int)g_magSgn,
+           g_posX, g_posY, g_navD,
            g_gpsLat, g_gpsLon, g_gpsFix ? 1 : 0, (int)g_gpsSat,
            (int)avStateCode(), (int)g_navEnd, g_gpsCog, g_gpsSpd,
            g_mpuOk ? 1 : 0, g_gyroZ, g_gyroBias,

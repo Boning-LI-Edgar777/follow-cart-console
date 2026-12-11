@@ -429,7 +429,7 @@ details.help code{font-family:var(--mono);color:var(--accent2);font-size:10.5px}
   </details>
 
   <footer class="foot">
-    <span>TEST LAB · build 2026-12-11y · fw v12.65 · 遥测 + 台架串口</span>
+    <span>TEST LAB · build 2026-12-11z · fw v12.66 · 遥测 + 台架串口</span>
     <span><a href="./console.html">返回正式控制台</a> · <span id="pktCount">0 帧</span></span>
   </footer>
 </div>
@@ -610,7 +610,11 @@ function parseCompact(raw){
     ok:[hasSonar ? (sk & 1) : 0, hasSonar ? ((sk >> 1) & 1) : 0, hasSonar ? ((sk >> 2) & 1) : 0],
     sonarNa:!hasSonar, sa:0,
     mpu:{ok:hasMpu ? n('mok') : 0, gz:n('gz'), bias:n('gb'), __na:!hasMpu},
-    mag:{ok:n('mg') ? 1 : 0, hd:n('hd'), raw:null, b:null, sgn:null, zero:null},
+    mag:{ok:n('mg') ? 1 : 0, hd:n('hd'),
+         raw:has('mr') ? n('mr') : null,
+         b:has('mb') ? n('mb') : null,
+         sgn:has('ms') ? n('ms') : null,
+         zero:has('mz') ? n('mz') : null},
     enc:{l:n('vl'), r:n('vr'), tl:hasTgt ? n('vtl') : n('l') * vm,
          tr:hasTgt ? n('vtr') : n('r') * vm,
          d:[n('ul'),n('ur')], odo:[0,0], s:n('od')},
@@ -714,7 +718,7 @@ function renderMag(){
   setPill('magPill', m.ok ? '在线' : '离线', m.ok ? 'ok' : 'bad');
   const needle = $('magNeedle');
   needle.style.transform = 'rotate(' + (typeof m.hd === 'number' ? m.hd : 0) + 'deg)';
-  setText('magAge', j.__compact ? '正式状态不含原始值/零偏' : (m.ok ? '校准已加载' : '检查 GY-271'));
+  setText('magAge', j.__compact ? '正式状态：原始值/零偏已带回' : (m.ok ? '校准已加载' : '检查 GY-271'));
 }
 function renderEnc(){
   const j = S.last, e = j && j.enc;
@@ -902,7 +906,7 @@ function connect(){
         const sub = '正式 state + test/state';
         link('online','已订阅 ' + sub);
         log('已连接 ' + CFG.host + ' 并订阅遥测 + 台架日志', 'ok');
-        appendBench('已连接，台架串口就绪（固件 v12.65：bench: 走正式 cmd）', 'sys');
+        appendBench('已连接，台架串口就绪（固件 v12.66：磁力计原值 + bench: 正式链）', 'sys');
       }
     });
   });
