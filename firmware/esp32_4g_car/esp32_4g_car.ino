@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.72：3.5m 停车圈、UWB 原始帧过滤）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.73：跟随心跳防误停）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -117,6 +117,11 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.73 2026-12-11  跟随防误停：
+                      ① 跟随心跳超时 3s→8s。手机浏览器切后台/锁屏时 rAF 被节流，
+                        1Hz 心跳断 3s 就会误判“网页没了”，表现为走一段突然急停；
+                      ② 控制台跟随心跳 1Hz→2Hz；UWB 丢帧仍有独立 2s 安全停车，
+                        所以放宽心跳不会牺牲标签丢失时的保护。
    v12.72 2026-12-11  3.5m 停车圈 + UWB 原始帧过滤：
                       ① 跟随目标距离 1.5→3.5m，可在 0.8~4.5m 调；距离 ≤ 半径时不前进、
                         不后退、不修方向，超过 半径+0.20m 回差才恢复跟随；
@@ -124,16 +129,9 @@ static TeePrint g_dbg;
                         连续 3 帧同方向跳变才重捕，避免把“人真的走远了”滤掉；
                       ③ UWB 串口 RX 2048B、波特率表加 460800，收帧不限频，控制拍只取最新帧；
                       ④ 网页只显示 UWB/遥测和下发参数，跟随计算仍全部在 ESP32。
-   v12.71 2026-12-11  UWB 优先 + 测试上行默认静默：
-                      ① UWB 串口接收缓冲加大、每圈先收 UWB，再收 4G；4G 每圈最多处理 12 行，
-                        防止 4G 日志突发把 UWB 帧压在串口缓冲里；
-                      ② UWB 2.5s 无字节自动重开串口，5s 无有效帧轮换波特率并打印原始字节；
-                      ③ test/log 默认完全静默，只有测试页在线（每 2s 发 bench:teston）才开；
-                      ④ 前避障触发 0.30→0.42m、侧向 0.15→0.22m，提前减速/后退；
-                      ⑤ 跟随距离增益 2.0→2.4，加速度 1.6→2.0 m/s²，起步不再拖。
    ======================================================================== */
 
-#define FW_VER "v12.72 3.5m停车圈"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.73 跟随防误停"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -1962,7 +1960,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,mb=%.1f,mr=%.1f,mz=%.1f,ms=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1272,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1273,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -2123,6 +2121,10 @@ static float P_wD   = 0.12f;   // 转向阻尼 s：对着编码器实测角速�
 static float P_wSlew= 1.60f;   // 角加速度上限 rad/s²：限制猛打方向
 static float P_vMin = 0.07f;   // 转动时最低线速度 m/s（保证有角速度可用）
 static const uint32_t UWB_HOLD_MS = 2000;  // v12.71：UWB 短时丢帧保持 2s，别 1.5s 就停
+/* v12.73：跟随心跳只用于“网页还在”的保险，不参与控制。
+   手机浏览器切后台/屏幕变暗时 rAF 会被节流，3s 太容易误判；
+   放宽到 8s，UWB 丢帧仍有独立的 2s 安全停车，不会因此变危险。 */
+static const uint32_t FOLLOW_CMD_TIMEOUT_MS = 8000;
 
 static bool  g_moving = false;
 static float g_wOut   = 0;        /* 上一拍输出的角速度，用来限"猛打方向" */
@@ -2918,10 +2920,11 @@ static void followStep(float dt) {
     return;
   }
   /* 心跳丢失 → 自动停车（本地 F 键进入的跟随没有心跳，跳过这条） */
-  if (!g_localFollow && millis() - g_lastCmdMs > 3000) {
+  if (!g_localFollow && millis() - g_lastCmdMs > FOLLOW_CMD_TIMEOUT_MS) {
     g_mode = MODE_STOP; g_moving = false; g_wOut = 0; g_fInit = false;
     stopNow();
-    DBG.println("[!] 3 秒无心跳 → 停车");
+    DBG.printf("[!] %lu 秒无跟随心跳 → 停车（网页可能切后台/断线）\n",
+               (unsigned long)(FOLLOW_CMD_TIMEOUT_MS / 1000));
     return;
   }
 
