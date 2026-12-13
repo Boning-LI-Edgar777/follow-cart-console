@@ -899,9 +899,9 @@ footer kbd{
       <div class="bletop">
         <span class="bletitle">近程蓝牙</span>
         <span class="blepill" id="blePill">未连接</span>
-        <button class="btn mini" id="bleConnect" title="连接 ESP32 的 BLE（FollowCart-01）">连接</button>
+        <button class="btn mini" id="bleConnect" title="先经 4G 让车开 60s 广播，再扫描连接">连接</button>
       </div>
-      <div class="blesub" id="bleSub">手机靠近车，点「连接」；默认仍走 4G</div>
+      <div class="blesub" id="bleSub">点「连接」经 4G 让车开 60s 蓝牙广播；默认仍走 4G</div>
       <div class="bleacts">
         <button class="btn mini pri" id="bleTake" disabled title="把车端手控链路切到蓝牙">接管蓝牙</button>
         <button class="btn mini" id="bleBack" disabled title="切回 4G 远程">回 4G</button>
@@ -1030,7 +1030,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-14r12 · fw v12.76</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-14r13 · fw v12.77</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -1090,7 +1090,7 @@ const $ = id => document.getElementById(id);
 const D2R = Math.PI/180, R2D = 180/Math.PI;
 const wrap180 = a => { while(a>180)a-=360; while(a<=-180)a+=360; return a; };
 
-/* ================= 近程蓝牙（v12.76 并入正式控制台） =================
+/* ================= 近程蓝牙（v12.77 按需广播，并入正式控制台） =================
    只保留一个网页：连接 → 接管蓝牙 → 用本页右下方向键/WASD 驾驶。
    - 4G 仍是默认链路；BLE 连接本身不抢控制权。
    - 点“接管蓝牙”才发 link=ble + mode=remote；之后本页的遥控指令自动改走 BLE。
@@ -1142,7 +1142,9 @@ function paintBle(){
   }else if(conn){
     sub.textContent = '已连接 ' + (S.bleName || 'FollowCart-01') + '，点「接管蓝牙」→「开始」后驾驶';
   }else{
-    sub.textContent = '手机靠近车，点「连接」；默认仍走 4G';
+    sub.textContent = (cli && S.link)
+      ? '点「连接」经 4G 让车开 60s 广播，再选 FollowCart-01'
+      : '车端 4G 未连，无法远程开蓝牙广播；先恢复 4G（或用串口 ble=on）';
   }
 
   if(con){
@@ -1203,6 +1205,17 @@ async function bleConnectNow(){
   }
   if(bleBusy) return;
   if(bleReady()){ await bleDisconnect(); return; }
+
+  /* v12.77：车端默认不广播。先经 4G/MQTT 发 ble=on，再打开系统选择器；
+     不在这里 await，保证 requestDevice 仍在点击手势内。 */
+  if(cli && S.link){
+    sendCmd('ble=on', {both:true});
+    log('已请求车端开启蓝牙广播（60s）');
+    toast('车端广播开启中，正在扫描 FollowCart-01…', 'ok');
+  }else{
+    toast('车端 4G 未连：无法远程开广播；若已用串口开过可直接选设备', 'warn');
+  }
+
   bleBusy = true; paintBle();
   let dev = null;
   try{
