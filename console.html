@@ -883,7 +883,9 @@ footer kbd{
 
     <div class="sec-t" style="display:flex;align-items:center;justify-content:space-between">
       <span>事件</span>
-      <span style="display:flex;gap:6px">
+      <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+        <button class="btn mini" id="btnLink4g" title="蓝牙接管后，用这条把车端手控链路切回 4G">切回 4G</button>
+        <a class="btn mini" href="./ble.html" title="打开蓝牙近程遥控（安卓 Chrome/Edge）">蓝牙近程</a>
         <button class="btn mini" id="btnLogClear" title="清空事件列表">清空</button>
         <button class="btn mini" id="btnShot" title="保存当前轨迹为图片">保存轨迹图</button>
       </span>
@@ -991,7 +993,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-13r10 · fw v12.75</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-13r11 · fw v12.76</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -3425,6 +3427,11 @@ $('btnReload').onclick = ()=>{
   location.replace(u);
 };
 $('btnLogClear').onclick = ()=>{ $('log').innerHTML=''; };
+$('btnLink4g').onclick = ()=>{
+  if(!cli || !S.link){ log('切回 4G 失败：控制台还没连上 broker'); return; }
+  cli.publish(TOPIC_CMD, 'link=4g');
+  log('已请求切回 4G 手控链路（link=4g）');
+};
 $('btnApply').onclick = ()=>{
   lastCfg = ''; lastAvd = ''; lastVC = '';
   sendCfg();

@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.75：模糊驾驶）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.76：4G + BLE 双链路）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -46,6 +46,12 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <Wire.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
+#include <BLE2902.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 
 /* ==================== 调试口 ====================
    v12.43：WiFi 热点（car-debug）+ Telnet:23 无线调试口整体删除。
@@ -117,6 +123,12 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.76 2026-12-13  4G + BLE 双链路手动遥控：
+                      ① 新增 BLE Nordic UART（设备名 FollowCart-01），手机可直连；
+                      ② link=ble / link=4g 切换手动遥控链路；两条链路都可 stop、调参、切模式，
+                        但只有当前链路的 velp/vel/dist 能驱动，避免两边互相抢；
+                      ③ BLE 断开会自动切回 4G，并让遥控立即停车；4G 断网不影响 BLE 近程；
+                      ④ BLE 每 0.5s 通知 mode/d/a/v/lk，手机端可看状态。
    v12.75 2026-12-13  模糊驾驶（Sugeno）：
                       ① 新增 9 条模糊规则：输入距离误差 ed、方位误差 ea、UWB 数据年龄，
                         连续输出线速度 v 与角速度 w；远且正就给油，近或大偏角就收油；
@@ -124,14 +136,9 @@ static TeePrint g_dbg;
                       ③ 底层速度环、加减速斜坡、超声避障、急停、3.5m 停车圈全部保留，
                         模糊只改上层意图，安全层永远优先；
                       ④ UWB 越旧越保守：0.4s 内不扣，2s 时最多降 45%。
-   v12.74 2026-12-13  跟随模式常驻：
-                      ① 去掉跟随模式的心跳超时：网页退出、锁屏、切后台都不再停车，
-                        车继续跟随；只有显式 stop/换模式、急停、UWB 丢帧才停；
-                      ② 控制台重连/刷新不再自动发 stop，避免一回来就把跟随切掉；
-                      ③ 网页仍是“只显示 + 下发参数”，不会因为页面消失而接管控制。
    ======================================================================== */
 
-#define FW_VER "v12.75 模糊驾驶"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.76 双链路"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -373,6 +380,13 @@ static float    g_magB    = 0;       /* |B| uT */
 
 enum CtrlMode : uint8_t { MODE_STOP, MODE_FOLLOW, MODE_REMOTE, MODE_NAV };
 static CtrlMode g_mode = MODE_STOP;
+
+/* v12.76 双链路：默认 4G 远控；BLE 连接后由用户显式 link=ble 接管。
+   两条链路都能发 stop / 调参 / 切模式；只有“驱动指令”按当前链路过滤，
+   避免 4G 和蓝牙同时开遥控时互相顶。 */
+enum CtrlLink : uint8_t { LINK_4G, LINK_BLE };
+static CtrlLink g_ctrlLink = LINK_4G;
+static volatile bool g_bleConnected = false;
 
 #define BOOT_GUARD_MS 4000            /* 上电后 4 秒内不接受"跟随" */
 static bool     g_avFast = false;   // 避障动作中：斜坡改用 AV_ACC_MPS2，不吃跟随的慢加速度
@@ -1959,16 +1973,16 @@ static void publishState(uint32_t now) {
   if (!g_ready || now - g_lastPub < PUB_STATE_MS) return;
   g_lastPub = now;
 
-  char msg[700];      /* v12.75 增加模糊控制状态，仍远小于 MQTT 单包上限 */
+  char msg[740];      /* v12.76 增加链路状态 */
   float cmdL = constrain(g_tgtL * MAX_SPEED_MPS, -P_vCap, P_vCap);
   float cmdR = constrain(g_tgtR * MAX_SPEED_MPS, -P_vCap, P_vCap);
   int  sk   = (g_sOk[0] ? 1 : 0) | (g_sOk[1] ? 2 : 0) | (g_sOk[2] ? 4 : 0);
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,mb=%.1f,mr=%.1f,mz=%.1f,ms=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1275,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1276,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
-           "pd=%.2f,pa=%.1f,pv=%u,fz=%d,fza=%.2f,fzt=%.2f",
+           "pd=%.2f,pa=%.1f,pv=%u,fz=%d,fza=%.2f,fzt=%.2f,lk=%d,bc=%d",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
            g_fInit ? g_dEst : g_uwbD,        /* 上报融合值：车"以为"的距离 */
@@ -1983,7 +1997,8 @@ static void publishState(uint32_t now) {
            g_mpuOk ? 1 : 0, g_gyroZ, g_gyroBias,
            cmdL, cmdR, g_sonar[0], g_sonar[1], g_sonar[2], sk, g_v100,
            g_fInit ? g_predD : g_uwbD, g_fInit ? g_predA : g_uwbA, (unsigned)g_predConf,
-           P_fuzzy ? 1 : 0, P_fzAggr, P_fzTurn);
+           P_fuzzy ? 1 : 0, P_fzAggr, P_fzTurn,
+           (int)g_ctrlLink, g_bleConnected ? 1 : 0);
   String c = String("AT+MPUB=\"") + TOPIC_STATE + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[PUB] %s\n", c.c_str()); }
   sendAt(c);
@@ -2012,7 +2027,8 @@ static void publishTestState(uint32_t now) {
            "\"age\":%lu,\"fd\":%.2f,\"fa\":%.1f,\"pd\":%.2f,\"pa\":%.1f,\"pv\":%u},"
            "\"gnss\":{\"fix\":%d,\"src\":%d,\"mode\":%d,\"sat\":%d,\"gps\":%d,\"glo\":%d,\"bds\":%d,"
            "\"hdop\":%.1f,\"la\":%.6f,\"lo\":%.6f,\"cog\":%.1f,\"spd\":%.2f,\"age\":%lu},"
-           "\"nav\":{\"d\":%.2f,\"ne\":%d},\"fz\":{\"on\":%d,\"aggr\":%.2f,\"turn\":%.2f},\"v100\":%.3f,\"av\":%d}",
+           "\"nav\":{\"d\":%.2f,\"ne\":%d},\"fz\":{\"on\":%d,\"aggr\":%.2f,\"turn\":%.2f},"
+           "\"link\":{\"lk\":%d,\"bc\":%d},\"v100\":%.3f,\"av\":%d}",
            (unsigned long)now, (unsigned long)(now / 1000), FW_VER, modeName(), (int)g_cs,
            g_sonar[0], g_sonar[1], g_sonar[2],
            g_sOk[0] ? 1 : 0, g_sOk[1] ? 1 : 0, g_sOk[2] ? 1 : 0,
@@ -2032,6 +2048,7 @@ static void publishTestState(uint32_t now) {
            (unsigned long)(g_gpsFix ? now - g_gpsFixMs : 0),
            g_navD, (int)g_navEnd,
            P_fuzzy ? 1 : 0, P_fzAggr, P_fzTurn,
+           (int)g_ctrlLink, g_bleConnected ? 1 : 0,
            g_v100, (int)avStateCode());
   String c = String("AT+MPUB=\"") + TOPIC_TEST + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[TESTPUB] %s\n", c.c_str()); }
@@ -3412,9 +3429,66 @@ static uint32_t g_stopPendingMs = 0;
 /* 台架命令解析在 PART 6 后面定义；正式 cmd 里的 bench: 前缀也走同一套。 */
 static void handleBenchCmd(String s);
 
-static void onMqttMessage(const String& payload) {
+/* 哪些是“会直接让车动”的遥控指令。双链路时只让当前链路驱动，
+   另一条链路仍然可以 stop / 调参 / 切模式，避免两个手机互相抢方向。 */
+static bool isDriveCmd(const String& s) {
+  return s.startsWith("velp=") || s.startsWith("vel=") || s.startsWith("dist=") ||
+         s.startsWith("nav=") || s.startsWith("navnext=") ||
+         (s.indexOf('=') < 0 && s.indexOf(',') >= 0);
+}
+
+static void onMqttMessage(const String& payload, bool fromBle = false) {
   String s = payload;
   s.trim();
+
+  /* --- v12.76 双链路切换：link=ble / link=4g；任何链路都能发，便于失联恢复 --- */
+  if (s.startsWith("link=")) {
+    String v = s.substring(5);
+    v.trim();
+    if (v == "ble" || v == "BLE") {
+      if (!g_bleConnected) {
+        DBG.println("[LINK] 忽略 link=ble：蓝牙还没有手机连接");
+        return;
+      }
+      g_ctrlLink = LINK_BLE;
+    } else if (v == "4g" || v == "4G") {
+      g_ctrlLink = LINK_4G;
+    } else {
+      return;
+    }
+    if (g_mode == MODE_REMOTE) stopNow();   /* 切链路先停，避免旧链路最后一条速度残留 */
+    g_lastCmdMs = millis();
+    g_everCmd = true;
+    DBG.printf("[LINK] 手动遥控链路 → %s（%s）\n",
+               g_ctrlLink == LINK_BLE ? "BLE 近程" : "4G 远程",
+               fromBle ? "来自蓝牙" : "来自 4G");
+    return;
+  }
+
+  /* 蓝牙未接管时，4G 的驱动指令照旧；蓝牙接管后，4G 的 velp/vel 不再生效。
+     反过来 link=4g 时，蓝牙也不能偷偷驱动。 */
+  if (isDriveCmd(s)) {
+    bool wrong = (fromBle && g_ctrlLink != LINK_BLE) ||
+                 (!fromBle && g_ctrlLink != LINK_4G);
+    if (wrong) {
+      static uint32_t wrongLogMs = 0;
+      if (millis() - wrongLogMs > 2000) {
+        wrongLogMs = millis();
+        DBG.printf("[LINK] 忽略%s驱动指令：当前链路是 %s\n",
+                   fromBle ? "蓝牙" : "4G",
+                   g_ctrlLink == LINK_BLE ? "BLE" : "4G");
+      }
+      return;
+    }
+  }
+  /* 遥控模式也只能由当前链路切进去；stop/follow 等安全模式不限制 */
+  if (s == "mode=remote" &&
+      ((fromBle && g_ctrlLink != LINK_BLE) || (!fromBle && g_ctrlLink != LINK_4G))) {
+    DBG.printf("[LINK] 忽略%s的 mode=remote：当前链路是 %s\n",
+               fromBle ? "蓝牙" : "4G", g_ctrlLink == LINK_BLE ? "BLE" : "4G");
+    return;
+  }
+
   /* v12.65：测试台命令走正式 cmd（bench:M / bench:K / bench:C ...）。
      原因：4G 模块的第二个订阅 test/cmd 经常超时，M/K 看起来发了其实没到。 */
   if (s.startsWith("bench:")) {
@@ -3715,6 +3789,129 @@ static void onMqttMessage(const String& payload) {
 /* 台架命令解析在 PART 6 后面定义；测试台 MQTT 命令要复用同一套解析。 */
 static void handleBenchCmd(String s);
 
+/* ==================== PART 3c  BLE 近程链路（Nordic UART Service）====================
+   只做“本地低延迟手动遥控”，不替代 4G：
+     - 手机 BLE 写 RX：link=ble / mode=remote / velp=..,.. / cfg=.. / fz=..
+     - ESP32 通知 TX：每 0.5s 一行 mode/d/a/v/lk，手机能看状态
+     - 不占用 UWB/4G 的 UART 引脚，BLE 用 ESP32 内部射频
+   Web Bluetooth 在安卓 Chrome/Edge 可用；iPhone Safari 不支持，见网页指南。 */
+#define BLE_DEV_NAME   "FollowCart-01"
+#define BLE_SVC_UUID   "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
+#define BLE_RX_UUID    "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
+#define BLE_TX_UUID    "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
+
+static BLEServer*         g_bleServer = nullptr;
+static BLECharacteristic* g_bleTx = nullptr;
+static BLECharacteristic* g_bleRx = nullptr;
+static String             g_bleLine;
+static uint32_t           g_bleStateMs = 0;
+static volatile bool      g_bleDiscPending = false;
+
+/* BLE 回调跑在蓝牙协议栈任务里，不能直接改 g_mode/g_tgt。
+   RX 只把命令行塞进队列，主循环 bleTick() 再调用 onMqttMessage()。 */
+struct BleCmd { char s[160]; };
+static QueueHandle_t g_bleQ = nullptr;
+
+static void bleSend(const String& s) {
+  if (!g_bleConnected || !g_bleTx) return;
+  g_bleTx->setValue(s);
+  g_bleTx->notify();
+}
+
+class BleServerCB : public BLEServerCallbacks {
+  void onConnect(BLEServer*) override {
+    g_bleConnected = true;
+    g_bleLine = "";
+    DBG.println("[BLE] 手机已连接（Nordic UART）");
+    bleSend("READY " BLE_DEV_NAME " v12.76\n");
+  }
+  void onDisconnect(BLEServer* s) override {
+    g_bleConnected = false;
+    g_bleDiscPending = true;     /* 主循环统一处理停车/切回 4G，避免跨任务改控制状态 */
+    s->startAdvertising();
+  }
+};
+
+class BleRxCB : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* c) override {
+    String v = c->getValue();
+    for (size_t i = 0; i < v.length(); i++) {
+      char ch = v[i];
+      if (ch == '\n' || ch == '\r') {
+        String cmd = g_bleLine;
+        g_bleLine = "";
+        cmd.trim();
+        if (cmd.length() && g_bleQ) {
+          BleCmd q;
+          strncpy(q.s, cmd.c_str(), sizeof(q.s) - 1);
+          q.s[sizeof(q.s) - 1] = 0;
+          xQueueSend(g_bleQ, &q, 0);
+        }
+      } else if (g_bleLine.length() < 150) {
+        g_bleLine += ch;
+      }
+    }
+  }
+};
+
+static void bleInit() {
+  g_bleQ = xQueueCreate(8, sizeof(BleCmd));
+  BLEDevice::init(BLE_DEV_NAME);
+  BLEDevice::setMTU(247);
+  g_bleServer = BLEDevice::createServer();
+  g_bleServer->setCallbacks(new BleServerCB());
+
+  BLEService* svc = g_bleServer->createService(BLE_SVC_UUID);
+  g_bleRx = svc->createCharacteristic(
+      BLE_RX_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+  g_bleRx->setCallbacks(new BleRxCB());
+
+  g_bleTx = svc->createCharacteristic(BLE_TX_UUID, BLECharacteristic::PROPERTY_NOTIFY);
+  g_bleTx->addDescriptor(new BLE2902());
+
+  svc->start();
+  BLEAdvertising* adv = BLEDevice::getAdvertising();
+  adv->addServiceUUID(BLEUUID(BLE_SVC_UUID));
+  adv->setScanResponse(true);
+  adv->start();
+  DBG.printf("[BLE] 广播中：%s（服务 %s）\n", BLE_DEV_NAME, BLE_SVC_UUID);
+}
+
+static void bleTick() {
+  /* 先处理断开：如果当时是 BLE 接管，停车并自动切回 4G */
+  if (g_bleDiscPending) {
+    g_bleDiscPending = false;
+    DBG.println("[BLE] 手机断开");
+    if (g_ctrlLink == LINK_BLE) {
+      if (g_mode == MODE_REMOTE) stopNow();
+      g_ctrlLink = LINK_4G;
+      DBG.println("[LINK] BLE 断开 → 自动切回 4G 远程");
+    }
+  }
+
+  /* BLE 回调只入队，这里在主循环里解析，和 MQTT 共用同一套业务逻辑 */
+  if (g_bleQ) {
+    BleCmd q;
+    while (xQueueReceive(g_bleQ, &q, 0) == pdPASS) {
+      DBG.printf("[BLE] > %s\n", q.s);
+      onMqttMessage(String(q.s), true);
+    }
+  }
+
+  if (!g_bleConnected) return;
+  uint32_t now = millis();
+  if (now - g_bleStateMs < 500) return;
+  g_bleStateMs = now;
+  char b[180];
+  snprintf(b, sizeof(b), "mode=%s,d=%.2f,a=%.1f,v=%.2f,lk=%s\n",
+           modeName(),
+           g_fInit ? g_dEst : g_uwbD,
+           g_fInit ? g_aEst : g_uwbA,
+           0.5f * (g_spdL + g_spdR),
+           g_ctrlLink == LINK_BLE ? "ble" : "4g");
+  bleSend(String(b));
+}
+
 /* +MSUB 的两种格式都兼容：
      带引号：  +MSUB: "fcf65430816b/cmd",9 byte,"0.50,0.50"
      不带引号：+MSUB: "fcf65430816b/cmd",9 byte,0.50,0.50     ← 这个模块实测是这种
@@ -3870,6 +4067,7 @@ void setup() {
   DBG.println("#   定位  L GNSS 状态（经纬度/卫星/来源/最后一行原始数据）");
 
   /* 4G 启动交给连接引擎（不阻塞，避免电机在 delay 里"冻住"）*/
+  bleInit();          /* v12.76：BLE 近程链路，和 4G 并行 */
   csEnter(CS_BOOT);
 }
 
@@ -4485,6 +4683,9 @@ static void handleBenchCmd(String s) {
     DBG.printf("  模糊  %s  积极性 %.2f  转向手感 %.2f  (%s)\n",
                   P_fuzzy ? "开" : "关", P_fzAggr, P_fzTurn,
                   P_fuzzy ? "Sugeno 9 条规则" : "退回比例 PID");
+    DBG.printf("  手控  %s | BLE %s\n",
+                  g_ctrlLink == LINK_BLE ? "蓝牙近程" : "4G 远程",
+                  g_bleConnected ? "已连接" : "未连接");
     DBG.printf("  预测  %.2f s  角度比例 %.2f  可信 %u%%\n", P_predT, P_predAGain, (unsigned)g_predConf);
     DBG.println("==================================");
     return;
@@ -4807,6 +5008,7 @@ void loop() {
   }
 
   uwbPoll();
+  bleTick();           /* v12.76：BLE 状态通知，已连接才发 */
   sonarPoll();
   sonarMon();
   encMon();
