@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.73：跟随心跳防误停）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.74：跟随模式常驻）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -117,22 +117,20 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.74 2026-12-13  跟随模式常驻：
+                      ① 去掉跟随模式的心跳超时：网页退出、锁屏、切后台都不再停车，
+                        车继续跟随；只有显式 stop/换模式、急停、UWB 丢帧才停；
+                      ② 控制台重连/刷新不再自动发 stop，避免一回来就把跟随切掉；
+                      ③ 网页仍是“只显示 + 下发参数”，不会因为页面消失而接管控制。
    v12.73 2026-12-11  跟随防误停：
                       ① 跟随心跳超时 3s→8s。手机浏览器切后台/锁屏时 rAF 被节流，
                         1Hz 心跳断 3s 就会误判“网页没了”，表现为走一段突然急停；
                       ② 控制台跟随心跳 1Hz→2Hz；UWB 丢帧仍有独立 2s 安全停车，
                         所以放宽心跳不会牺牲标签丢失时的保护；
                       ③ UWB 超时停车改为“目标归零 + 速度环斜坡”，不再 stopAll() 硬切。
-   v12.72 2026-12-11  3.5m 停车圈 + UWB 原始帧过滤：
-                      ① 跟随目标距离 1.5→3.5m，可在 0.8~4.5m 调；距离 ≤ 半径时不前进、
-                        不后退、不修方向，超过 半径+0.20m 回差才恢复跟随；
-                      ② UWB 原始帧加 0.80m 距离门限 + 25° 角度门限，单帧野值直接丢弃；
-                        连续 3 帧同方向跳变才重捕，避免把“人真的走远了”滤掉；
-                      ③ UWB 串口 RX 2048B、波特率表加 460800，收帧不限频，控制拍只取最新帧；
-                      ④ 网页只显示 UWB/遥测和下发参数，跟随计算仍全部在 ESP32。
    ======================================================================== */
 
-#define FW_VER "v12.73 跟随防误停"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.74 跟随常驻"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -393,7 +391,7 @@ static uint32_t g_lastCmdMs = 0;
 static const uint32_t REMOTE_CMD_TIMEOUT_MS = 5000;
 static bool     g_everCmd = false;
 static bool     g_debugHold = false;   // 调试后门：开着时不走超时停车
-static bool     g_localFollow = false; // 串口大写 F 进的本地跟随：没有 MQTT 心跳，不看 3s 超时
+static bool     g_localFollow = false; // 串口大写 F 进的本地跟随：跟随模式常驻，不依赖网页心跳
 static bool     g_stopPending = false; // 遥控 0,0 去抖挂起（定义提前，stopNow 要清它）
 
 // ============================ PART 2  电机输出 ============================
@@ -1961,7 +1959,7 @@ static void publishState(uint32_t now) {
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,mb=%.1f,mr=%.1f,mz=%.1f,ms=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1273,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1274,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
            "pd=%.2f,pa=%.1f,pv=%u",
            modeName(),
@@ -2122,10 +2120,6 @@ static float P_wD   = 0.12f;   // 转向阻尼 s：对着编码器实测角速�
 static float P_wSlew= 1.60f;   // 角加速度上限 rad/s²：限制猛打方向
 static float P_vMin = 0.07f;   // 转动时最低线速度 m/s（保证有角速度可用）
 static const uint32_t UWB_HOLD_MS = 2000;  // v12.71：UWB 短时丢帧保持 2s，别 1.5s 就停
-/* v12.73：跟随心跳只用于“网页还在”的保险，不参与控制。
-   手机浏览器切后台/屏幕变暗时 rAF 会被节流，3s 太容易误判；
-   放宽到 8s，UWB 丢帧仍有独立的 2s 安全停车，不会因此变危险。 */
-static const uint32_t FOLLOW_CMD_TIMEOUT_MS = 8000;
 
 static bool  g_moving = false;
 static float g_wOut   = 0;        /* 上一拍输出的角速度，用来限"猛打方向" */
@@ -2920,14 +2914,9 @@ static void followStep(float dt) {
     setTarget(0, 0);
     return;
   }
-  /* 心跳丢失 → 自动停车（本地 F 键进入的跟随没有心跳，跳过这条） */
-  if (!g_localFollow && millis() - g_lastCmdMs > FOLLOW_CMD_TIMEOUT_MS) {
-    g_mode = MODE_STOP; g_moving = false; g_wOut = 0; g_fInit = false;
-    stopNow();
-    DBG.printf("[!] %lu 秒无跟随心跳 → 停车（网页可能切后台/断线）\n",
-               (unsigned long)(FOLLOW_CMD_TIMEOUT_MS / 1000));
-    return;
-  }
+  /* v12.74：跟随模式常驻。网页退出、锁屏、切后台都不再发心跳，
+     车继续跟随；只有显式 stop/换模式、急停或 UWB 丢帧才停。
+     这样“网页只是显示/下发参数”，不会因为页面没了就把车带走。 */
 
   /* v12.58：UWB 短时丢帧不立刻停。
      700ms 没帧只是 g_uwbOk=false；这里再给 1.5s 保持窗口：
@@ -3320,7 +3309,7 @@ static void onMqttMessage(const String& payload) {
       DBG.println("[!] 上电保护中，忽略跟随指令");
       return;
     }
-    /* v12.58 关键修复：网页在跟随中每秒发一次 mode=follow 当心跳。
+    /* v12.74：跟随模式不再需要网页心跳；重复 mode=follow 只清急停，不动控制状态。
        以前这里无条件 stopNow()，等于每秒清一次 PID/目标/积分，车必然一顿一顿。
        已经在网页跟随模式时，只续心跳，不动控制状态。 */
     if (m == "follow" && g_mode == MODE_FOLLOW && !g_localFollow) {
@@ -3348,7 +3337,7 @@ static void onMqttMessage(const String& payload) {
       DBG.println("[MODE] 停");
     }
     g_estop = false;          /* 显式切模式解除急停 */
-    g_localFollow = false;    /* 网页接管：心跳重新生效 */
+    g_localFollow = false;    /* 网页接管：由显式 mode/stop 控制，不再依赖心跳 */
     g_cruise = false;         /* v12.42：网页接管，本地巡航退出（否则巡航会一直覆盖目标速度） */
     if (m != "nav") { g_navOn = false; g_navD = 0; }   /* v12.44：离开导航就把航点撤掉 */
     /* 切模式必须把避障那几个"正在动作"的状态清掉，

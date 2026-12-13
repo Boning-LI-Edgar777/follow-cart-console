@@ -982,7 +982,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-11r8 · fw v12.73</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-13r9 · fw v12.74</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -1009,7 +1009,7 @@ function syncVMax(){
 }
 
 const S = {
-  mode:'remote', running:false, link:false, live:false,
+  mode:'remote', running:false, link:false, live:false, modeSynced:false,
   car:{x:2,y:3,th:0,vL:0,vR:0,v:0,w:0},
   person:{x:3.5,y:3}, wps:[], wpIdx:0, revDir:0,
   trail:[], odom:0, sens:{d:0,a:0,valid:true},
@@ -2519,12 +2519,14 @@ function connect(){
     refreshConn();
     c.subscribe(TOPIC_ST);
     log('broker 已连接，等待车端上报…');
-    /* 订阅后立刻发一次 stop，不留 800ms 的空窗；参数配置仍延迟，等 MQTT 通道稳定。 */
-    c.publish(TOPIC_CMD, 'stop');
+    /* v12.74：连上不再自动发 stop。否则页面一重连/刷新，就会把车从
+       跟随模式切回停车，用户“退出网页继续跟随”就做不到。
+       车端保持原模式；遥控仍有 5s 看门狗，跟随只由 UWB 丢帧/显式模式切换停。
+       参数配置仍延迟，等 MQTT 通道稳定。 */
     setTimeout(()=>{
       if(stale() || !S.link) return;
       lastCfg=''; lastAvd=''; lastVC=''; sendCfg();
-      log('已连接：默认暂停，点「开始」才发速度指令');
+      log('已连接：保持车端当前模式，不自动切换');
     }, 800);
   });
 
@@ -2541,7 +2543,7 @@ function connect(){
     S.link = false; S.live = false; S.lastRx = 0;
     S.running = false; S.navSent = false; S.navD = null; S.navDAt = 0;
     syncRunBtn();
-    if(S.override){ endOverride(false); banner('连接断开：接管已退出，车端会在 3 秒内自停', 'bad', 0); }
+    if(S.override){ endOverride(false); banner('连接断开：接管已退出；跟随模式会继续，UWB 丢帧才停', 'bad', 0); }
     refreshConn();
   });
   c.on('error', ()=>{
@@ -2566,6 +2568,18 @@ function onStateText(txt){
   /* 兼容三种格式：key=value、JSON、旧的 L=.. R=.. */
   const mm = /(?:^|,)mode=([a-z]+)/.exec(txt);     /* 车端模式字符串单独记一份 */
   if(mm) S.carMode = mm[1];
+  /* v12.74：第一次收到车端状态时，只同步界面显示，不下发模式。
+     这样页面刷新/重连时车端仍在跟随，界面也能显示“跟随”，
+     不会因为本地默认遥控而在用户点「开始」时把车切走。 */
+  if(!S.modeSynced && S.carMode){
+    S.modeSynced = true;
+    if(S.carMode === 'follow' || S.carMode === 'nav' || S.carMode === 'remote'){
+      S.mode = S.carMode;
+      [...$('modeSeg').children].forEach(b=>b.classList.toggle('on', b.dataset.m===S.mode));
+      syncRunBtn();
+      log('车端当前模式：' + ({follow:'跟随',nav:'导航',remote:'遥控'}[S.mode] || S.mode) + '（仅显示，不自动切换）');
+    }
+  }
   let j = {};
   if(txt.trim().startsWith('{')){
       try{ j = JSON.parse(txt); }catch(e){ j = {}; }
@@ -2815,13 +2829,8 @@ function publish(){
   if(!cli || !S.link) return;
   if(S.override) return;          /* 接管期间只由 overrideTick 发 vel/stop */
   if(S.mode === 'follow'){
-    /* v12.73：跟随计算全部在 ESP32；页面只发 mode 心跳，不发任何速度指令。
-       暂停时不发 → 车 3 秒后自动停 */
-    if(!S.running) return;
-    const t = performance.now();
-    if(t - lastPub < 500){ return; }
-    lastPub = t;
-    cli.publish(TOPIC_CMD, 'mode=follow');
+    /* v12.74：跟随模式常驻，不需要页面心跳。模式只在 setMode() 里显式下发；
+       页面退出/锁屏后车继续跟随，UWB 丢帧仍由 ESP32 自己安全停车。 */
     return;
   }
   if(S.mode === 'nav'){
@@ -2963,7 +2972,7 @@ addEventListener('keyup', e=>{ keysDown[e.key.toLowerCase()]=false; remoteSendNo
 addEventListener('blur', ()=>{ for(const k in keysDown) keysDown[k]=false; remoteSendNow(true); });
 
 /* 接管时的"失联保命"：页面被切走/锁屏/关闭，直接退出接管并补一条 stop；
-   就算这条没发出去，车端 3 秒无指令看门狗也会停。 */
+   就算这条没发出去，遥控模式还有 5 秒无指令看门狗。 */
 function overridePanicStop(){
   if(!S.override) return;
   endOverride(false);
@@ -2974,6 +2983,7 @@ addEventListener('pagehide', overridePanicStop);
 function setMode(m){
   if(S.override) endOverride(false);
   S.mode = m;
+  S.modeSynced = true;                 /* v12.74：用户显式选过模式，后续状态不再改界面模式 */
   /* 安全：切模式一律回到"暂停"。以前这里会自动 S.running=true，
      上一模式的运行状态跟着带过来，拨一下开关车就走，很危险。
      现在切完必须手动点「开始」才发速度指令；连接中先补一条 stop，车立刻停。 */
@@ -2987,7 +2997,7 @@ function setMode(m){
   if(m==='nav'){ S.wps=[]; S.wpIdx=0; clearRoute(); }
   if(m!=='nav') clearRoute();
   if(cli && S.link){ cli.publish(TOPIC_CMD,'stop'); }   /* 先停车 */
-  if(m!=='nav') sendMode();     /* 导航等「开始」时再切，免得空模式挡住遥控 */
+  if(m!=='nav' && m!=='follow') sendMode();     /* 导航/跟随等「开始」时再切，免得一选模式车就动 */
   $('stageTitle').textContent = m==='nav' ? '地图' : '场地';
   $('footTip').textContent = m==='nav' ? '点地图选目的地' : '拖绿点设目标';
   $('stageHint').textContent = m==='nav' ? '点地图选目的地'
