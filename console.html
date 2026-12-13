@@ -871,6 +871,7 @@ footer kbd{
     <div class="sidebody">
     <div class="rows">
       <div class="row"><span class="k">模式</span><span class="v" id="sMode">跟随</span></div>
+      <div class="row"><span class="k">手控链路</span><span class="v" id="sLink">4G 远程</span></div>
       <div class="row"><span class="k">传感器</span><span class="v" id="sSens">正常</span></div>
       <div class="row"><span class="k">安全等级</span><span class="v ok" id="sSafe">L0</span></div>
       <div class="row"><span class="k">角度</span><span class="v" id="sAng">—</span></div>
@@ -2392,6 +2393,13 @@ function hud(){
   $('bR').style.background = mvR<-0.01 ? 'var(--danger)' : 'var(--accent)';
 
   $('sMode').textContent = {follow:'跟随',nav:'导航',remote:'遥控',inject:'跟随（注入）'}[S.mode];
+  if($('sLink')){
+    $('sLink').textContent = S.ctlLink ? 'BLE 近程' : '4G 远程';
+    $('sLink').className = 'v ' + (S.ctlLink ? 'ok' : '');
+    $('sLink').title = S.bleConnected
+      ? '蓝牙已连接；点「切回 4G」可恢复远程手控'
+      : '蓝牙未连接；默认走 4G 远程';
+  }
   /* 车在线时以 UWB 实测为准；不能用本地模型（S.sens）冒充“正常”，否则车没插标签也显示正常。 */
   const sensOk = carOn ? uwbLive : S.sens.valid;
   const sensA  = sensOk ? (S.sens.a || 0) : 0;
