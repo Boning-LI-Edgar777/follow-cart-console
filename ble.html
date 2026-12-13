@@ -127,7 +127,7 @@ function setDriveEnabled(on){
   $('drivePill').textContent = on ? '可驾驶' : '未接管';
   $('drivePill').className = 'pill' + (on ? ' on' : '');
   $('btnStop').disabled = !on;
-  $('btnBack4g').disabled = !on;
+  $('btnBack4g').disabled = !connected;
   if(!on) stopMotion();
 }
 
@@ -178,6 +178,7 @@ async function connect(){
 function onDisconnected(){
   connected = false; engaged = false;
   rxChar = null; txChar = null; server = null;
+  if(keepTimer){ clearInterval(keepTimer); keepTimer = 0; }
   setPill('connPill', '已断开', 'bad');
   $('status').textContent = '蓝牙已断开；车端会自动切回 4G，并在遥控模式下立即停车';
   $('btnConnect').disabled = false;
@@ -283,6 +284,7 @@ $('btnStop').onclick = async ()=>{
   stopDrive();
   await send('stop');
   setDriveEnabled(false);
+  $('btnTake').disabled = false;
   $('status').textContent = '已发急停；重新遥控前请先重新接管';
   log('急停已发');
 };

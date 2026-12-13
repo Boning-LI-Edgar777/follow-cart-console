@@ -1030,7 +1030,7 @@ const S = {
   pred:{x:0,y:0,th:0,age:0},
   vSm:{L:0,R:0}, src:'model', trailAt:0, lastTrailX:0, lastTrailY:0, uwbAt:0,
   fD:undefined, fA:undefined,
-  fzSynced:false,
+  fzSynced:false, bleConnected:false, ctlLink:0, bleSeen:false, linkSeen:false,
   cmdL:0, cmdR:0, mag:0,
   /* v12.44 车端磁力计 + 固件导航 */
   hd:null, magOk:0, nx:0, ny:0, nxAt:0, navD:null, navDAt:0, navSent:false, navGoal:null, navSentAt:0,
@@ -2601,6 +2601,16 @@ function onStateText(txt){
         const i = kv.indexOf('=');
         if(i > 0) j[kv.slice(0,i).trim()] = parseFloat(kv.slice(i+1));
       });
+    }
+    if(typeof j.bc === 'number'){
+      const b = (j.bc !== 0);
+      if(S.bleSeen && b !== S.bleConnected) log(b ? '蓝牙已连接（可用近程遥控）' : '蓝牙已断开，车端自动切回 4G');
+      S.bleConnected = b; S.bleSeen = true;
+    }
+    if(typeof j.lk === 'number'){
+      const lk = (j.lk !== 0);
+      if(S.linkSeen && lk !== !!S.ctlLink) log('手控链路 → ' + (lk ? '蓝牙近程' : '4G 远程'));
+      S.ctlLink = lk ? 1 : 0; S.linkSeen = true;
     }
     if(typeof j.fz === 'number' && !S.fzSynced){
       S.fzSynced = true;

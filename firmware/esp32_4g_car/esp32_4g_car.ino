@@ -3821,6 +3821,7 @@ static void bleSend(const String& s) {
 class BleServerCB : public BLEServerCallbacks {
   void onConnect(BLEServer*) override {
     g_bleConnected = true;
+    g_bleDiscPending = false;
     g_bleLine = "";
     DBG.println("[BLE] 手机已连接（Nordic UART）");
     bleSend("READY " BLE_DEV_NAME " v12.76\n");
