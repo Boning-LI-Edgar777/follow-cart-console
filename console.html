@@ -399,6 +399,32 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 210px 
 .row .k{font-size:11.5px;color:var(--muted)}
 .row .v{font-family:var(--mono);font-size:13px;text-align:right}
 .v.ok{color:var(--ok)} .v.warn{color:var(--warn)} .v.bad{color:var(--danger)}
+
+/* 近程蓝牙：并进正式控制台，不再单独开页面 */
+.blecard{
+  margin:10px 14px 2px;padding:9px 10px 10px;border:1px solid rgba(255,107,44,.22);
+  border-radius:10px;background:linear-gradient(180deg,rgba(255,107,44,.085),rgba(255,107,44,.025));
+  transition:border-color .2s,background .2s;
+}
+.blecard.on{
+  border-color:rgba(79,168,122,.48);
+  background:linear-gradient(180deg,rgba(79,168,122,.10),rgba(79,168,122,.025));
+}
+.bletop{display:flex;align-items:center;gap:6px;min-width:0}
+.bletitle{flex:1;min-width:0;font-size:11.5px;font-weight:600;letter-spacing:.03em;white-space:nowrap}
+.blepill{
+  flex:none;font-family:var(--mono);font-size:9px;letter-spacing:.04em;white-space:nowrap;
+  padding:2px 6px;border-radius:999px;border:1px solid var(--line);color:var(--faint);
+}
+.blepill.on{color:var(--ok);border-color:rgba(79,168,122,.5);background:rgba(79,168,122,.10)}
+.blepill.warn{color:var(--warn);border-color:rgba(217,164,65,.5);background:rgba(217,164,65,.09)}
+.blepill.bad{color:var(--danger);border-color:rgba(228,87,61,.5);background:rgba(228,87,61,.09)}
+.blecard .btn{height:26px;padding:0 8px;font-size:10.5px;border-radius:6px}
+.blesub{min-height:31px;margin:5px 0 7px;font-size:10px;line-height:1.55;color:var(--faint)}
+.bleacts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.bleacts .btn{width:100%}
+.bleacts .btn:disabled{opacity:.55;transform:none}
+.bleacts .btn.pri:disabled{background:var(--surface2);border-color:var(--line);color:var(--faint);opacity:1}
 .sec-t{
   font-size:9.5px;letter-spacing:.16em;color:var(--faint);text-transform:uppercase;
   padding:12px 14px 6px;border-top:1px solid var(--line);
@@ -869,6 +895,18 @@ footer kbd{
 
   <aside class="zone" id="side">
     <div class="sidebody">
+    <div class="blecard" id="bleCard">
+      <div class="bletop">
+        <span class="bletitle">近程蓝牙</span>
+        <span class="blepill" id="blePill">未连接</span>
+        <button class="btn mini" id="bleConnect" title="连接 ESP32 的 BLE（FollowCart-01）">连接</button>
+      </div>
+      <div class="blesub" id="bleSub">手机靠近车，点「连接」；默认仍走 4G</div>
+      <div class="bleacts">
+        <button class="btn mini pri" id="bleTake" disabled title="把车端手控链路切到蓝牙">接管蓝牙</button>
+        <button class="btn mini" id="bleBack" disabled title="切回 4G 远程">回 4G</button>
+      </div>
+    </div>
     <div class="rows">
       <div class="row"><span class="k">模式</span><span class="v" id="sMode">跟随</span></div>
       <div class="row"><span class="k">手控链路</span><span class="v" id="sLink">4G 远程</span></div>
@@ -885,8 +923,6 @@ footer kbd{
     <div class="sec-t" style="display:flex;align-items:center;justify-content:space-between">
       <span>事件</span>
       <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-        <button class="btn mini" id="btnLink4g" title="蓝牙接管后，用这条把车端手控链路切回 4G">切回 4G</button>
-        <a class="btn mini" href="./ble.html" title="打开蓝牙近程遥控（安卓 Chrome/Edge）">蓝牙近程</a>
         <button class="btn mini" id="btnLogClear" title="清空事件列表">清空</button>
         <button class="btn mini" id="btnShot" title="保存当前轨迹为图片">保存轨迹图</button>
       </span>
@@ -994,7 +1030,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-13r11 · fw v12.76</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-14r12 · fw v12.76</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -1032,6 +1068,7 @@ const S = {
   vSm:{L:0,R:0}, src:'model', trailAt:0, lastTrailX:0, lastTrailY:0, uwbAt:0,
   fD:undefined, fA:undefined,
   fzSynced:false, bleConnected:false, ctlLink:0, bleSeen:false, linkSeen:false,
+  bleTakeover:false, bleName:'', bleNotified:false,
   cmdL:0, cmdR:0, mag:0,
   /* v12.44 车端磁力计 + 固件导航 */
   hd:null, magOk:0, nx:0, ny:0, nxAt:0, navD:null, navDAt:0, navSent:false, navGoal:null, navSentAt:0,
@@ -1052,6 +1089,250 @@ const S = {
 const $ = id => document.getElementById(id);
 const D2R = Math.PI/180, R2D = 180/Math.PI;
 const wrap180 = a => { while(a>180)a-=360; while(a<=-180)a+=360; return a; };
+
+/* ================= 近程蓝牙（v12.76 并入正式控制台） =================
+   只保留一个网页：连接 → 接管蓝牙 → 用本页右下方向键/WASD 驾驶。
+   - 4G 仍是默认链路；BLE 连接本身不抢控制权。
+   - 点“接管蓝牙”才发 link=ble + mode=remote；之后本页的遥控指令自动改走 BLE。
+   - “回 4G”发 link=4g + mode=stop；BLE 断开时车端也会自动回 4G 并停车。
+   - BLE 回调在浏览器事件里，发送用 Promise 串行队列，避免 10Hz 指令互相覆盖。 */
+const BLE_SVC = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const BLE_RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+const BLE_TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const bleEnc = new TextEncoder();
+let bleDevice = null, bleServer = null, bleRx = null, bleTx = null;
+let bleConn = false, bleBusy = false, bleWriteChain = Promise.resolve();
+let bleErrAt = 0;
+
+function bleReady(){
+  return !!(bleConn && bleDevice && bleDevice.gatt && bleDevice.gatt.connected && bleRx);
+}
+function cmdReady(){
+  return (cli && S.link) || (bleReady() && S.bleTakeover);
+}
+
+function paintBle(){
+  const card = $('bleCard'); if(!card) return;
+  const conn = bleReady();
+  const local = !!S.bleTakeover;
+  const carBle = (S.ctlLink === 1);
+  const canBack = (conn || (cli && S.link)) && carBle;
+  const pill = $('blePill'), sub = $('bleSub'), con = $('bleConnect');
+  let txt = '未连接', cls = 'blepill';
+  if(!navigator.bluetooth){
+    txt = '浏览器不支持'; cls += ' bad';
+  }else if(conn && local){
+    txt = 'BLE 遥控'; cls += ' on';
+  }else if(carBle){
+    txt = '车端 BLE'; cls += ' warn';
+  }else if(conn){
+    txt = '已连接'; cls += ' warn';
+  }else if(S.bleConnected){
+    txt = '车端已连'; cls += ' warn';
+  }
+  pill.textContent = txt; pill.className = cls;
+
+  if(!navigator.bluetooth){
+    sub.textContent = '当前浏览器不支持 Web Bluetooth；iPhone 用 Bluefy 或继续用 4G';
+  }else if(conn && local){
+    sub.textContent = '已接管；点「开始」后方向键/WASD 走蓝牙，松手即停';
+  }else if(carBle){
+    sub.textContent = conn ? '车端已在蓝牙链路；点「接管蓝牙」后点「开始」驾驶'
+                          : '车端在蓝牙链路；点「连接」恢复近程手柄，或点「回 4G」';
+  }else if(conn){
+    sub.textContent = '已连接 ' + (S.bleName || 'FollowCart-01') + '，点「接管蓝牙」→「开始」后驾驶';
+  }else{
+    sub.textContent = '手机靠近车，点「连接」；默认仍走 4G';
+  }
+
+  if(con){
+    if(!navigator.bluetooth){
+      con.textContent = '不支持'; con.className = 'btn mini'; con.disabled = true;
+    }else{
+      con.textContent = conn ? '断开' : '连接';
+      con.className = 'btn mini' + (conn ? '' : ' pri');
+      con.disabled = bleBusy;
+    }
+  }
+  $('bleTake').disabled = !conn || local || bleBusy;
+  $('bleBack').disabled = !canBack || bleBusy;
+  card.classList.toggle('on', conn && local);
+}
+
+/* 串行写：Web Bluetooth 的 write 是异步的，10Hz 遥控不能并发抢同一条特征值 */
+function bleQueue(cmd){
+  if(!bleReady()) return Promise.reject(new Error('蓝牙未连接'));
+  const data = bleEnc.encode(cmd + '\n');
+  const p = bleWriteChain.then(() => {
+    if(!bleReady()) throw new Error('蓝牙已断开');
+    return (bleRx.properties && bleRx.properties.writeWithoutResponse)
+      ? bleRx.writeValueWithoutResponse(data)
+      : bleRx.writeValue(data);
+  });
+  bleWriteChain = p.catch(() => {});
+  return p;
+}
+function bleFire(cmd){
+  bleQueue(cmd).catch(err => {
+    const now = Date.now();
+    if(now - bleErrAt > 2500){
+      bleErrAt = now;
+      log('蓝牙发送失败：' + (err && err.message ? err.message : err));
+    }
+  });
+}
+
+/* 所有会驱动/切换模式/停车的指令统一走这里：
+   BLE 接管后走蓝牙；stop 同时补发 4G，任一条送到都能停。 */
+function sendCmd(cmd, opt){
+  const o = opt || {};
+  const useBle = bleReady() && (o.both || o.ble || S.bleTakeover);
+  let sent = false;
+  if(useBle){ bleFire(cmd); sent = true; }
+  if(cli && S.link && (!useBle || o.both)){
+    cli.publish(TOPIC_CMD, cmd);
+    sent = true;
+  }
+  return sent;
+}
+
+async function bleConnectNow(){
+  if(!navigator.bluetooth){
+    toast('当前浏览器不支持 Web Bluetooth；iPhone 用 Bluefy 或 4G', 'warn');
+    paintBle(); return;
+  }
+  if(bleBusy) return;
+  if(bleReady()){ await bleDisconnect(); return; }
+  bleBusy = true; paintBle();
+  let dev = null;
+  try{
+    dev = await navigator.bluetooth.requestDevice({
+      filters: [{namePrefix: 'FollowCart'}],
+      optionalServices: [BLE_SVC]
+    });
+    bleDevice = dev;
+    dev.addEventListener('gattserverdisconnected', onBleDisconnected);
+    const server = await dev.gatt.connect();
+    const service = await server.getPrimaryService(BLE_SVC);
+    const rx = await service.getCharacteristic(BLE_RX);
+    const tx = await service.getCharacteristic(BLE_TX);
+    bleServer = server; bleRx = rx; bleTx = tx; bleConn = true;
+    S.bleConnected = true;
+    S.bleName = dev.name || 'FollowCart-01';
+    S.bleNotified = false;
+    try{
+      await tx.startNotifications();
+      tx.addEventListener('characteristicvaluechanged', onBleNotify);
+    }catch(e){
+      log('蓝牙状态通知订阅失败：' + (e.message || e));
+    }
+    log('蓝牙已连接：' + S.bleName);
+    toast('蓝牙已连接：点「接管蓝牙」后方向键走蓝牙', 'ok');
+  }catch(err){
+    const msg = (err && err.message) ? err.message : String(err);
+    log('蓝牙连接失败：' + msg);
+    toast('蓝牙连接失败：' + msg, 'warn');
+    try{ if(dev && dev.gatt && dev.gatt.connected) dev.gatt.disconnect(); }catch(_){}
+    bleConn = false; bleDevice = null; bleServer = null; bleRx = null; bleTx = null;
+  }finally{
+    bleBusy = false; paintBle();
+  }
+}
+
+async function bleDisconnect(){
+  if(bleReady() && S.bleTakeover){
+    try{ await bleQueue('stop'); }catch(_){}
+  }
+  try{ if(bleDevice && bleDevice.gatt && bleDevice.gatt.connected) bleDevice.gatt.disconnect(); }catch(_){}
+  onBleDisconnected();
+}
+
+function onBleDisconnected(){
+  const wasTakeover = !!S.bleTakeover;
+  bleConn = false; bleDevice = null; bleServer = null; bleRx = null; bleTx = null;
+  S.bleConnected = false;
+  S.bleTakeover = false;
+  S.ctlLink = 0;
+  if(wasTakeover){
+    S.running = false;
+    syncRunBtn(); syncPad();
+  }
+  log(wasTakeover ? '蓝牙断开：车端自动回 4G 并停车' : '蓝牙已断开');
+  if(wasTakeover) toast('蓝牙断开，已自动回 4G 并停车', 'warn');
+  paintBle();
+}
+
+async function bleTakeOver(){
+  if(!bleReady() || bleBusy || S.bleTakeover) return;
+  bleBusy = true; paintBle();
+  try{
+    if(S.override) endOverride(false);
+    await bleQueue('link=ble');
+    await bleQueue('mode=remote');
+    S.bleTakeover = true;
+    S.ctlLink = 1; S.linkSeen = true;
+    setMode('remote');          /* 统一切模式：先停，再发 mode=remote；保持暂停，点「开始」才走 */
+    toast('蓝牙链路已接管：点「开始」后方向键驾驶', 'ok');
+    log('蓝牙接管：link=ble / mode=remote');
+  }catch(err){
+    const msg = (err && err.message) ? err.message : String(err);
+    log('蓝牙接管失败：' + msg);
+    toast('蓝牙接管失败：' + msg, 'warn');
+  }finally{
+    bleBusy = false; paintBle();
+  }
+}
+
+async function bleBackTo4g(){
+  if(bleBusy) return;
+  if(!bleReady() && !(cli && S.link)){
+    toast('蓝牙和 4G 都没连上，发不出切回指令', 'warn');
+    return;
+  }
+  bleBusy = true; paintBle();
+  try{
+    if(bleReady()) await bleQueue('link=4g');
+    if(cli && S.link) cli.publish(TOPIC_CMD, 'link=4g');
+    if(bleReady()) await bleQueue('mode=stop');
+    if(cli && S.link) cli.publish(TOPIC_CMD, 'stop');
+    S.bleTakeover = false;
+    S.ctlLink = 0; S.linkSeen = true;
+    S.running = false;
+    syncRunBtn(); syncPad();
+    toast('已切回 4G 远程', 'ok');
+    log('已切回 4G：link=4g / mode=stop');
+  }catch(err){
+    const msg = (err && err.message) ? err.message : String(err);
+    log('切回 4G 失败：' + msg);
+    toast('切回 4G 失败：' + msg, 'warn');
+  }finally{
+    bleBusy = false; paintBle();
+  }
+}
+
+function onBleNotify(ev){
+  let txt = '';
+  try{ txt = new TextDecoder().decode(ev.target.value).trim(); }catch(_){ return; }
+  if(!txt) return;
+  const mlk = /(?:^|,)lk=(ble|4g)/.exec(txt);
+  if(mlk){
+    const lk = mlk[1] === 'ble';
+    if(lk !== !!S.ctlLink) log('手控链路 → ' + (lk ? '蓝牙近程' : '4G 远程'));
+    S.ctlLink = lk ? 1 : 0;
+    S.linkSeen = true;
+    if(!lk && S.bleTakeover){
+      S.bleTakeover = false;
+      S.running = false;
+      syncRunBtn(); syncPad();
+      toast('车端已切回 4G，蓝牙驾驶已锁定', 'warn');
+    }
+    paintBle();
+  }
+  if(!S.bleNotified){
+    S.bleNotified = true;
+    log('蓝牙车端：' + txt.replace(/\n/g, ' | '));
+  }
+}
 
 /* ================= 画布 ================= */
 const cv = $('map'), cx = cv.getContext('2d');
@@ -1830,7 +2111,7 @@ function paintLocBtn(){
 function placeTarget(t, name){
   if(S.running && S.mode === 'nav'){          /* 跑着的时候改目的地：先停，别让车突然拐 */
     S.running = false; S.navSent = false; syncRunBtn();
-    if(cli && S.link){ cli.publish(TOPIC_CMD, 'navstop'); cli.publish(TOPIC_CMD, 'stop'); }
+    if(cmdReady()){ sendCmd('navstop'); sendCmd('stop', {both:true}); }
     log('改目的地：先停车');
     toast('已暂停，重新规划新目的地');
   }
@@ -2250,7 +2531,7 @@ $('gmapMode').onclick = e=>{
   if(S.running && S.mode === 'nav'){
     S.running = false; S.navSent = false; S.navD = null; S.navDAt = 0;
     syncRunBtn();
-    if(cli && S.link){ cli.publish(TOPIC_CMD, 'navstop'); cli.publish(TOPIC_CMD, 'stop'); }
+    if(cmdReady()){ sendCmd('navstop'); sendCmd('stop', {both:true}); }
     toast('已暂停，按新的路线方式重算');
   }
   S.routeMode = b.dataset.rm;
@@ -2309,9 +2590,9 @@ $('gmapClear').onclick = ()=>{
   /* 接管态下这个按钮显示「退出」：只退出接管，保留原目的地和路线，
      用户随后可点「回到导航」从当前位置重规；不要顺手把目的地清掉。 */
   if(S.override){ endOverride(false); return; }
-  if(S.running && S.mode === 'nav' && cli && S.link){
-    cli.publish(TOPIC_CMD, 'navstop');
-    cli.publish(TOPIC_CMD, 'stop');
+  if(S.running && S.mode === 'nav' && cmdReady()){
+    sendCmd('navstop');
+    sendCmd('stop', {both:true});
   }
   S.running = false; syncRunBtn();
   clearRoute();
@@ -2620,6 +2901,7 @@ function onStateText(txt){
       if(S.linkSeen && lk !== !!S.ctlLink) log('手控链路 → ' + (lk ? '蓝牙近程' : '4G 远程'));
       S.ctlLink = lk ? 1 : 0; S.linkSeen = true;
     }
+    paintBle();
     if(typeof j.fz === 'number' && !S.fzSynced){
       S.fzSynced = true;
       P.fuzzy = (j.fz !== 0);
@@ -2722,11 +3004,11 @@ function onStateText(txt){
 
 /* ---------- 下发模式 / 参数 ---------- */
 function sendMode(){
-  if(!cli || !S.link) return;
+  if(!cmdReady()) return;
   /* nav 只切模式；具体航点由 publish() 在"开始"后发一次 nav=前,左 */
   const m = (S.mode === 'follow' || S.mode === 'nav') ? S.mode
           : S.mode === 'remote' ? 'remote' : 'stop';
-  cli.publish(TOPIC_CMD, 'mode=' + m);
+  sendCmd('mode=' + m);
   log('下发模式 → ' + m);
 }
 
@@ -2914,7 +3196,7 @@ function publish(){
       return;
     }
     const soft = S.navSoft && S.fwn >= 1247;
-    cli.publish(TOPIC_CMD, (soft ? 'navnext=' : 'nav=') + fwd.toFixed(2) + ',' + left.toFixed(2));
+    sendCmd((soft ? 'navnext=' : 'nav=') + fwd.toFixed(2) + ',' + left.toFixed(2));
     S.navSent = true;
     S.navSoft = false;
     S.navEnd = 0;
@@ -2939,7 +3221,7 @@ function publish(){
      页面内部仍用 m/s 做差速，最后除 SPEED100 换成百分比。 */
   const vlp = S.cmdL * CAR.VMAX / SPEED100 * 100;
   const vrp = S.cmdR * CAR.VMAX / SPEED100 * 100;
-  cli.publish(TOPIC_CMD, 'velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
+  sendCmd('velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
   S.lastPubAt = Date.now();
 }
 
@@ -2959,7 +3241,8 @@ const keys = ()=>({
    4G 下行只保留 velp，测试日志默认静默，带宽足够；手一按车就走，不用等下一拍。 */
 let remoteTxAt = 0;
 function remoteSendNow(force){
-  if(!cli || !S.link || S.override || S.mode !== 'remote' || !S.running) return false;
+  if(S.override || S.mode !== 'remote' || !S.running) return false;
+  if(!cmdReady()) return false;
   const now = performance.now();
   if(!force && now - remoteTxAt < 100) return false;
   remoteTxAt = now;
@@ -2976,7 +3259,7 @@ function remoteSendNow(force){
   S.cmdL = vL / CAR.VMAX; S.cmdR = vR / CAR.VMAX;
   const vlp = S.cmdL * CAR.VMAX / SPEED100 * 100;
   const vrp = S.cmdR * CAR.VMAX / SPEED100 * 100;
-  cli.publish(TOPIC_CMD, 'velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
+  sendCmd('velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
   S.lastPubAt = Date.now();
   return true;
 }
@@ -3021,8 +3304,24 @@ function overridePanicStop(){
   if(!S.override) return;
   endOverride(false);
 }
-document.addEventListener('visibilitychange', ()=>{ if(document.hidden) overridePanicStop(); });
-addEventListener('pagehide', overridePanicStop);
+/* 蓝牙手动遥控是“人在现场”的操作：页面切走/锁屏/关闭就主动停车；
+   即使 stop 没送到，车端 5s 无指令看门狗也会停。 */
+function blePanicStop(){
+  if(!S.bleTakeover || S.mode !== 'remote') return;
+  S.running = false;
+  syncRunBtn(); syncPad();
+  sendCmd('stop', {both:true});
+  log('页面切走：蓝牙遥控自动停车');
+}
+document.addEventListener('visibilitychange', ()=>{
+  if(!document.hidden) return;
+  overridePanicStop();
+  blePanicStop();
+});
+addEventListener('pagehide', ()=>{
+  overridePanicStop();
+  blePanicStop();
+});
 
 function setMode(m){
   if(S.override) endOverride(false);
@@ -3048,7 +3347,7 @@ function setMode(m){
   [...$('modeSeg').children].forEach(b=>b.classList.toggle('on', b.dataset.m===m));
   if(m==='nav'){ S.wps=[]; S.wpIdx=0; clearRoute(); }
   if(m!=='nav') clearRoute();
-  if(cli && S.link){ cli.publish(TOPIC_CMD,'stop'); }   /* 先停车 */
+  if(bleReady() || (cli && S.link)) sendCmd('stop', {both:true});   /* 先停车：BLE 接管时两条链路都补一条 */
   if(m!=='nav' && m!=='follow') sendMode();     /* 导航/跟随等「开始」时再切，免得一选模式车就动 */
   $('stageTitle').textContent = m==='nav' ? '地图' : '场地';
   $('footTip').textContent = m==='nav' ? '点地图选目的地' : '拖绿点设目标';
@@ -3058,6 +3357,7 @@ function setMode(m){
   syncPad();
   syncMap();                                            /* v12.46：导航才露地图 */
   log('模式 → '+{follow:'跟随',nav:'导航',remote:'遥控'}[m]+'（已暂停，点「开始」才动作）');
+  paintBle();
 }
 $('modeSeg').onclick = e=>{
   const b = e.target.closest('button'); if(!b) return;
@@ -3084,9 +3384,9 @@ function estop(){
   S.estop = true;
   S.navSent = false;
   syncRunBtn();
-  if(cli && S.link){
-    cli.publish(TOPIC_CMD,'stop');
-    if(S.mode === 'nav') cli.publish(TOPIC_CMD,'navstop');   /* 导航必须显式撤航点 */
+  if(bleReady() || (cli && S.link)){
+    sendCmd('stop', {both:true});
+    if(S.mode === 'nav') sendCmd('navstop');   /* 导航必须显式撤航点 */
   }
   log('急停');
 }
@@ -3122,7 +3422,7 @@ $('btnConn').onclick = ()=>{
   if(cli){
     const wasOffline = !S.link;              /* 断线自动重连中再点一次 = 断开并立刻重连 */
     if(S.override) endOverride(false);       /* 断开前先退接管，别留下一个还在跑的定时器 */
-    if(S.link){ cli.publish(TOPIC_CMD,'stop'); }
+    if(S.link){ sendCmd('stop', {both:true}); }
     S.running = false; S.navSent = false; S.navD = null; S.navDAt = 0;
     syncRunBtn();
     const old = cli;
@@ -3147,7 +3447,7 @@ function syncPad(){
 const OV_SP = 0.12, OV_TURN = 0.08;
 function beginOverride(){
   if(S.mode !== 'nav' || S.override) return;
-  if(!cli || !S.link){ toast('车没连上，接管指令发不出去'); return; }
+  if(!cmdReady()){ toast('车没连上，接管指令发不出去'); return; }
   S.override = true;
   S.overrideIdle = true;
   S.overrideAt = Date.now();
@@ -3163,9 +3463,9 @@ function beginOverride(){
   $('stage').classList.add('take');
   syncRunBtn();
   /* 顺序要紧：先停，再撤航点，最后切遥控；车端按收到的顺序执行 */
-  cli.publish(TOPIC_CMD, 'stop');
-  cli.publish(TOPIC_CMD, 'navstop');
-  cli.publish(TOPIC_CMD, 'mode=remote');
+  sendCmd('stop', {both:true});
+  sendCmd('navstop');
+  sendCmd('mode=remote');
   S.followMap = true; paintLocBtn();   /* 接管时也让地图跟着车，别把车开出视野 */
   banner('手动接管：已停车 · 方向键低速 · 松手即停', 'warn', 0);
   const tb = $('toasts'); if(tb) tb.innerHTML = '';   /* 别让"已恢复运行"之类的旧提示留在这里 */
@@ -3174,7 +3474,7 @@ function beginOverride(){
   if(!S.overrideTimer) S.overrideTimer = setInterval(overrideTick, 200);
 }
 function overrideTick(){
-  if(!S.override || !cli || !S.link) return;
+  if(!S.override || !cmdReady()) return;
   /* 接管握手确认：如果 0.9 s 后车端还没报 mode=remote（消息丢了/还在 nav），
      再补一遍 stop→navstop→mode=remote。否则方向键会在车端 MODE_NAV 里被直接忽略，
      页面看起来“接管了”，车却仍按旧航点走。 */
@@ -3182,9 +3482,9 @@ function overrideTick(){
      Date.now() - S.overrideAt > 900 && Date.now() - S.overrideRetryAt > 1200){
     S.overrideRetryAt = Date.now();
     S.overrideRetries++;
-    cli.publish(TOPIC_CMD, 'stop');
-    cli.publish(TOPIC_CMD, 'navstop');
-    cli.publish(TOPIC_CMD, 'mode=remote');
+    sendCmd('stop', {both:true});
+    sendCmd('navstop');
+    sendCmd('mode=remote');
     log('接管握手重试 ' + S.overrideRetries + '/3：车端还没进遥控模式');
     if(S.overrideRetries >= 3){
       banner('车端未确认「遥控」：已保持停车。检查链路后再点接管', 'bad', 0);
@@ -3193,13 +3493,13 @@ function overrideTick(){
   /* 握手没确认前不要发方向速度：车端若还在 MODE_NAV，vel 会被直接丢掉；
      若在 STOP，发 vel 又可能让它动起来，状态不明时保持停车更安全。 */
   if(S.overrideRetries >= 3 && S.carMode !== 'remote'){
-    if(!S.overrideIdle){ cli.publish(TOPIC_CMD, 'vel=0.00,0.00'); S.overrideIdle = true; }
+    if(!S.overrideIdle){ sendCmd('vel=0.00,0.00'); S.overrideIdle = true; }
     return;
   }
   const k = keys();
   if(!k.f && !k.b && !k.l && !k.r){
     /* 松手用 vel=0 停车，不要用 stop：stop 会锁急停，下一次按方向键就发不动了 */
-    if(!S.overrideIdle){ cli.publish(TOPIC_CMD, 'vel=0.00,0.00'); S.overrideIdle = true; }
+    if(!S.overrideIdle){ sendCmd('vel=0.00,0.00'); S.overrideIdle = true; }
     return;
   }
   S.overrideIdle = false;
@@ -3212,7 +3512,7 @@ function overrideTick(){
   vl = Math.max(-cap, Math.min(cap, vl));
   vr = Math.max(-cap, Math.min(cap, vr));
   const vlp = vl / SPEED100 * 100, vrp = vr / SPEED100 * 100;
-  cli.publish(TOPIC_CMD, 'velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
+  sendCmd('velp=' + vlp.toFixed(0) + ',' + vrp.toFixed(0));
 }
 function endOverride(resume){
   if(!S.override) return;
@@ -3221,7 +3521,7 @@ function endOverride(resume){
   S.overrideIdle = true;
   $('stage').classList.remove('take');
   touch.f = touch.b = touch.l = touch.r = false;
-  if(cli && S.link) cli.publish(TOPIC_CMD, 'stop');
+  if(bleReady() || (cli && S.link)) sendCmd('stop', {both:true});
   bannerOff();
   syncPad(); paintCard();
   log(resume ? '退出接管：从当前位置重新规划' : '退出接管：保持停车');
@@ -3291,10 +3591,10 @@ $('btnRunTop').onclick = ()=>{
   S.estop = false;
   if(!S.running) S.navSent = false;      /* 暂停后重新开始要能再下发一次目标 */
   syncRunBtn();
-  if(cli && S.link){
+  if(cmdReady()){
     if(!S.running){
-      cli.publish(TOPIC_CMD,'stop');
-      if(S.mode === 'nav') cli.publish(TOPIC_CMD,'navstop');   /* 导航要显式撤航点 */
+      sendCmd('stop', {both:true});
+      if(S.mode === 'nav') sendCmd('navstop');   /* 导航要显式撤航点 */
     } else if(S.mode === 'nav'){
       /* 导航：先给模式，再由 publish() 发一次航点。每次起航重新用 GPS 锚原点 */
       if(!S.gmapTarget && !S.wps[0]){
@@ -3311,7 +3611,7 @@ $('btnRunTop').onclick = ()=>{
       S.navSoftAt = 0;
       S.navEnd = 0; S.avAlarm = false;
       S.nx = 0; S.ny = 0; S.nxAt = 0;   /* 等新一帧 nx/ny，别拿上一程的旧位姿锚原点 */
-      cli.publish(TOPIC_CMD,'mode=nav');
+      sendCmd('mode=nav');
       S.followMap = true; paintLocBtn();
     } else {
       sendMode();          /* 其它模式：显式重发，解除急停锁存 */
@@ -3445,11 +3745,9 @@ $('btnReload').onclick = ()=>{
   location.replace(u);
 };
 $('btnLogClear').onclick = ()=>{ $('log').innerHTML=''; };
-$('btnLink4g').onclick = ()=>{
-  if(!cli || !S.link){ log('切回 4G 失败：控制台还没连上 broker'); return; }
-  cli.publish(TOPIC_CMD, 'link=4g');
-  log('已请求切回 4G 手控链路（link=4g）');
-};
+$('bleConnect').onclick = ()=>{ if(bleReady()) bleDisconnect(); else bleConnectNow(); };
+$('bleTake').onclick = bleTakeOver;
+$('bleBack').onclick = bleBackTo4g;
 $('btnApply').onclick = ()=>{
   lastCfg = ''; lastAvd = ''; lastVC = '';
   sendCfg();
@@ -3497,6 +3795,7 @@ syncRunBtn();
 paintSpeed();
 setMode(S.mode);        /* 应用默认模式（遥控）：高亮 / 提示 / 方向键 */
 syncPad();
+paintBle();
 log('控制台就绪 · 默认暂停（点「开始」才发指令）· 点「连接」接入 broker');
 requestAnimationFrame(loop);
 
