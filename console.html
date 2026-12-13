@@ -2982,6 +2982,14 @@ addEventListener('pagehide', overridePanicStop);
 
 function setMode(m){
   if(S.override) endOverride(false);
+  /* v12.74：车端已经在跟随，再点一次“跟随”不要把车停一下再起步；
+     真正要停请点「暂停」或「急停」。 */
+  if(m === 'follow' && S.mode === 'follow' && S.carMode === 'follow'){
+    S.modeSynced = true;
+    syncRunBtn();
+    log('车端已在跟随，未重复下发');
+    return;
+  }
   S.mode = m;
   S.modeSynced = true;                 /* v12.74：用户显式选过模式，后续状态不再改界面模式 */
   /* 安全：切模式一律回到"暂停"。以前这里会自动 S.running=true，
