@@ -1,7 +1,7 @@
 /* 跟随小车控制台 Service Worker
    作用：1) 满足 Chrome/Edge 的 PWA 可安装条件（需带 fetch 处理的 SW）
          2) 壳资源离线缓存，页面走网络优先保证每次拿到新版 */
-const V = 'follow-cart-shell-v3';
+const V = 'follow-cart-shell-v4';
 const SHELL = [
   './',
   './console.html',

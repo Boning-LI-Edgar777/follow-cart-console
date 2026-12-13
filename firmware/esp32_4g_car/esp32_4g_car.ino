@@ -1,5 +1,5 @@
 /*
- * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.74：跟随模式常驻）
+ * esp32_4g_car.ino  版本号见下面 FW_VER（当前 v12.75：模糊驾驶）
  *
  * 4G 模块跑 MQTT 遥控，ESP32 用 AT 指令指挥模块。
  * 台架命令走 USB 串口，命令表见 setup() 末尾打印。
@@ -117,20 +117,21 @@ static TeePrint g_dbg;
 /* ==================== 版本登记（只保留最新两个版本）====================
    规矩：动一次代码 = 版本号 +1 + 这里只保留最新两版 + 同步改 FW_VER
    ------------------------------------------------------------------------
+   v12.75 2026-12-13  模糊驾驶（Sugeno）：
+                      ① 新增 9 条模糊规则：输入距离误差 ed、方位误差 ea、UWB 数据年龄，
+                        连续输出线速度 v 与角速度 w；远且正就给油，近或大偏角就收油；
+                      ② 默认开启，fz=0 可退回原 PID；fza 调积极性，fzt 调转向手感；
+                      ③ 底层速度环、加减速斜坡、超声避障、急停、3.5m 停车圈全部保留，
+                        模糊只改上层意图，安全层永远优先；
+                      ④ UWB 越旧越保守：0.4s 内不扣，2s 时最多降 45%。
    v12.74 2026-12-13  跟随模式常驻：
                       ① 去掉跟随模式的心跳超时：网页退出、锁屏、切后台都不再停车，
                         车继续跟随；只有显式 stop/换模式、急停、UWB 丢帧才停；
                       ② 控制台重连/刷新不再自动发 stop，避免一回来就把跟随切掉；
                       ③ 网页仍是“只显示 + 下发参数”，不会因为页面消失而接管控制。
-   v12.73 2026-12-11  跟随防误停：
-                      ① 跟随心跳超时 3s→8s。手机浏览器切后台/锁屏时 rAF 被节流，
-                        1Hz 心跳断 3s 就会误判“网页没了”，表现为走一段突然急停；
-                      ② 控制台跟随心跳 1Hz→2Hz；UWB 丢帧仍有独立 2s 安全停车，
-                        所以放宽心跳不会牺牲标签丢失时的保护；
-                      ③ UWB 超时停车改为“目标归零 + 速度环斜坡”，不再 stopAll() 硬切。
    ======================================================================== */
 
-#define FW_VER "v12.74 跟随常驻"   // ← 只改这一处；版本号 + 这一版的要点
+#define FW_VER "v12.75 模糊驾驶"   // ← 只改这一处；版本号 + 这一版的要点
 
 // 要改的地方
 static const char* MQTT_HOST  = "broker.emqx.io";   // 全局节点；本机到 broker-cn 的 1883/8084 当前不可达
@@ -158,6 +159,12 @@ static const float MAX_SPEED_R   = 0.305f;   /* 右轮满速 */
 /* 全局限速（m/s）：跟随、遥控、台架、定距、后退 —— 所有模式都受它约束。
    网页"限速"滑块发 vc=<数值> 改它，存在 Flash 里，掉电不丢。 */
 static float P_vCap = 0.450f;
+/* v12.75 模糊驾驶（Sugeno）：默认开，fz=0 可退回原来的 PID 跟随。
+   fza = 整体积极性（0.6~1.4），fzt = 转向手感（0.6~1.4）。
+   放在这里是因为 state 遥测在 1900 行左右就要读它，不能等到 PART 5 才声明。 */
+static bool  P_fuzzy   = true;
+static float P_fzAggr  = 1.00f;
+static float P_fzTurn  = 1.00f;
 /* 轮距（严格说是"左右驱动轮接地点的中心距"，差速运动学里就是它）。
    ★ 2026-12-08 二次实测 480 mm（第一次估的 390 是错的，原来固件里写的 0.32 更离谱）：
      0.32 只有实际的 2/3，等于差速指令给少了三分之一 ——
@@ -1952,16 +1959,16 @@ static void publishState(uint32_t now) {
   if (!g_ready || now - g_lastPub < PUB_STATE_MS) return;
   g_lastPub = now;
 
-  char msg[620];      /* v12.60 百分比 + 短时预测点 */
+  char msg[700];      /* v12.75 增加模糊控制状态，仍远小于 MQTT 单包上限 */
   float cmdL = constrain(g_tgtL * MAX_SPEED_MPS, -P_vCap, P_vCap);
   float cmdR = constrain(g_tgtR * MAX_SPEED_MPS, -P_vCap, P_vCap);
   int  sk   = (g_sOk[0] ? 1 : 0) | (g_sOk[1] ? 2 : 0) | (g_sOk[2] ? 4 : 0);
   snprintf(msg, sizeof(msg),
            "mode=%s,l=%.2f,r=%.2f,uwb=%d,d=%.2f,a=%.1f,vl=%.2f,vr=%.2f,od=%.2f,th=%.1f,ul=%.2f,ur=%.2f,vm=%.3f,"
            "hd=%.1f,mg=%d,mb=%.1f,mr=%.1f,mz=%.1f,ms=%d,nx=%.2f,ny=%.2f,nd=%.2f,"
-           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1274,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
+           "la=%.6f,lo=%.6f,fx=%d,sat=%d,fwn=1275,av=%d,ne=%d,cog=%.0f,spd=%.2f,"
            "mok=%d,gz=%.3f,gb=%.3f,vtl=%.3f,vtr=%.3f,s0=%.2f,s1=%.2f,s2=%.2f,sk=%d,v100=%.3f,"
-           "pd=%.2f,pa=%.1f,pv=%u",
+           "pd=%.2f,pa=%.1f,pv=%u,fz=%d,fza=%.2f,fzt=%.2f",
            modeName(),
            g_left, g_right, g_uwbOk ? 1 : 0,
            g_fInit ? g_dEst : g_uwbD,        /* 上报融合值：车"以为"的距离 */
@@ -1975,7 +1982,8 @@ static void publishState(uint32_t now) {
            (int)avStateCode(), (int)g_navEnd, g_gpsCog, g_gpsSpd,
            g_mpuOk ? 1 : 0, g_gyroZ, g_gyroBias,
            cmdL, cmdR, g_sonar[0], g_sonar[1], g_sonar[2], sk, g_v100,
-           g_fInit ? g_predD : g_uwbD, g_fInit ? g_predA : g_uwbA, (unsigned)g_predConf);
+           g_fInit ? g_predD : g_uwbD, g_fInit ? g_predA : g_uwbA, (unsigned)g_predConf,
+           P_fuzzy ? 1 : 0, P_fzAggr, P_fzTurn);
   String c = String("AT+MPUB=\"") + TOPIC_STATE + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[PUB] %s\n", c.c_str()); }
   sendAt(c);
@@ -1992,7 +2000,7 @@ static void publishTestState(uint32_t now) {
   if (!g_ready || now - g_lastPubTest < 500) return;
   g_lastPubTest = now;
 
-  char msg[1024];
+  char msg[1200];
   snprintf(msg, sizeof(msg),
            "{\"t\":%lu,\"up\":%lu,\"fw\":\"%s\",\"mode\":\"%s\",\"cs\":%d,"
            "\"s\":[%.2f,%.2f,%.2f],\"ok\":[%d,%d,%d],\"sa\":%lu,"
@@ -2004,7 +2012,7 @@ static void publishTestState(uint32_t now) {
            "\"age\":%lu,\"fd\":%.2f,\"fa\":%.1f,\"pd\":%.2f,\"pa\":%.1f,\"pv\":%u},"
            "\"gnss\":{\"fix\":%d,\"src\":%d,\"mode\":%d,\"sat\":%d,\"gps\":%d,\"glo\":%d,\"bds\":%d,"
            "\"hdop\":%.1f,\"la\":%.6f,\"lo\":%.6f,\"cog\":%.1f,\"spd\":%.2f,\"age\":%lu},"
-           "\"nav\":{\"d\":%.2f,\"ne\":%d},\"v100\":%.3f,\"av\":%d}",
+           "\"nav\":{\"d\":%.2f,\"ne\":%d},\"fz\":{\"on\":%d,\"aggr\":%.2f,\"turn\":%.2f},\"v100\":%.3f,\"av\":%d}",
            (unsigned long)now, (unsigned long)(now / 1000), FW_VER, modeName(), (int)g_cs,
            g_sonar[0], g_sonar[1], g_sonar[2],
            g_sOk[0] ? 1 : 0, g_sOk[1] ? 1 : 0, g_sOk[2] ? 1 : 0,
@@ -2022,7 +2030,9 @@ static void publishTestState(uint32_t now) {
            (int)g_gpsGpsN, (int)g_gpsGloN, (int)g_gpsBdsN,
            g_gpsHdop, g_gpsLat, g_gpsLon, g_gpsCog, g_gpsSpd,
            (unsigned long)(g_gpsFix ? now - g_gpsFixMs : 0),
-           g_navD, (int)g_navEnd, g_v100, (int)avStateCode());
+           g_navD, (int)g_navEnd,
+           P_fuzzy ? 1 : 0, P_fzAggr, P_fzTurn,
+           g_v100, (int)avStateCode());
   String c = String("AT+MPUB=\"") + TOPIC_TEST + "\",0,0,\"" + atEscapeQuotes(msg) + "\"";
   if (g_pubDbg > 0) { g_pubDbg--; DBG.printf("[TESTPUB] %s\n", c.c_str()); }
   sendAt(c);
@@ -2906,6 +2916,93 @@ static void uwbFuse(float dt, bool fresh) {
   }
 }
 
+/* ==================== v12.75 模糊驾驶（Sugeno，9 条规则）====================
+   思路不是“让 AI 接管电机”，而是把老司机的两条直觉写成连续规则：
+     1) 离得远、正对着 → 给油；快到了、偏得大 → 收油；
+     2) 偏得越多 → 方向给得越多；但线速度越低，角速度上限也越低，避免画龙。
+   输入：ed = 距停车圈还有多远（m），ea = 方位误差（°），age = UWB 数据年龄（ms）
+   输出：v（m/s）、w（rad/s）；都是连续加权平均，不会像 IF-THEN 硬切那样一顿一顿。
+   底层速度环、斜坡、超声避障、急停、3.5m 停车圈全部保留，模糊只改“上层意图”。 */
+static float fzTri(float x, float a, float b, float c) {
+  if (x <= a || x >= c) return 0.0f;
+  if (x < b) return (x - a) / (b - a);
+  return (c - x) / (c - b);
+}
+static float fzTrap(float x, float a, float b, float c, float d) {
+  if (x <= a || x >= d) return 0.0f;
+  if (x < b) return (x - a) / (b - a);
+  if (x <= c) return 1.0f;
+  return (d - x) / (d - c);
+}
+static float fzSpeed(float ed, float eaAbs, float age) {
+  ed = constrain(ed, 0.0f, 3.0f);
+  eaAbs = constrain(fabsf(eaAbs), 0.0f, 90.0f);
+
+  /* 距离：近 / 中 / 远；角度：正 / 小偏 / 大偏。
+     v12.75 调参：中远段更早给油，避免 1m 误差还只走 0.15m/s，跟人走会越落越远。 */
+  float d[3] = {
+    fzTrap(ed, -0.2f, 0.0f, 0.20f, 0.45f),
+    fzTri (ed,  0.10f, 0.45f, 1.20f),
+    fzTrap(ed,  0.80f, 1.20f, 2.60f, 3.20f)
+  };
+  float a[3] = {
+    fzTrap(eaAbs, -1.0f, 0.0f, 6.0f, 14.0f),
+    fzTri (eaAbs,  5.0f, 25.0f, 55.0f),
+    fzTrap(eaAbs, 30.0f, 55.0f, 90.0f, 120.0f)
+  };
+  /* 每格输出是“占 P_vMax 的比例”，不是绝对值，页面改限速仍然有效 */
+  const float tab[3][3] = {
+    {0.18f, 0.13f, 0.06f},   /* 近：只爬行 */
+    {0.95f, 0.80f, 0.40f},   /* 中：正常跟 */
+    {1.00f, 0.90f, 0.50f}    /* 远：该快就快，但大偏角先收油 */
+  };
+  float num = 0.0f, den = 0.0f;
+  for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 3; j++) {
+      float wgt = d[i] * a[j];
+      num += wgt * tab[i][j];
+      den += wgt;
+    }
+  }
+  float frac = (den > 0.001f) ? (num / den) : 0.65f;
+  float v = frac * P_vMax * P_fzAggr;
+
+  /* UWB 越旧越保守：0.4s 内不扣，2s 时最多扣 45% */
+  float ageK = 1.0f - 0.45f * constrain((age - 400.0f) / 1600.0f, 0.0f, 1.0f);
+  v *= ageK;
+  return constrain(v, 0.0f, P_vMax);
+}
+static float fzTurn(float ea, float ed) {
+  float aa = constrain(fabsf(ea), 0.0f, 90.0f);
+  ed = constrain(ed, 0.0f, 3.0f);
+  float d[3] = {
+    fzTrap(ed, -0.2f, 0.0f, 0.20f, 0.45f),
+    fzTri (ed,  0.10f, 0.45f, 1.20f),
+    fzTrap(ed,  0.80f, 1.20f, 2.60f, 3.20f)
+  };
+  float a[3] = {
+    fzTrap(aa, -1.0f, 0.0f, 6.0f, 14.0f),
+    fzTri (aa,  5.0f, 25.0f, 55.0f),
+    fzTrap(aa, 30.0f, 55.0f, 90.0f, 120.0f)
+  };
+  const float tab[3][3] = {
+    {0.00f, 0.28f, 0.60f},
+    {0.00f, 0.48f, 0.90f},
+    {0.00f, 0.52f, 1.00f}
+  };
+  float num = 0.0f, den = 0.0f;
+  for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 3; j++) {
+      float wgt = d[i] * a[j];
+      num += wgt * tab[i][j];
+      den += wgt;
+    }
+  }
+  if (den < 0.001f) return 0.0f;
+  float mag = (num / den) * P_wMax * P_fzTurn;
+  return (ea >= 0.0f) ? mag : -mag;
+}
+
 /* ==================== 跟随一步（20ms 调用一次）==================== */
 static void followStep(float dt) {
   if (g_estop) {
@@ -2992,24 +3089,35 @@ static void followStep(float dt) {
   float e  = dhCtrl - stopR;
   if (e < 0) e = 0;   /* 跟随时绝不因距离为负而倒车；太近就停，不往回退 */
 
-  float v = constrain(P_kpD * e, -P_vMax, P_vMax);
-  /* 只看“标签自己”的速度，不再看相对距离变化：
-     车自己往人身上走也会让距离变小，如果拿相对距离判“人还在走”，
-     车会永远认为目标在动，到了跟前也不肯停。
-     UWB 短暂断帧（220ms~保持窗口）先按“还在动”处理，避免因为一两帧慢就停。 */
-  bool targetMoving = (uwbAge > 220 && uwbAge <= UWB_HOLD_MS) || uwbLost ||
-                      (g_predConf > 0 &&
-                       (fabsf(g_tagVd) > 0.08f || fabsf(g_tagVa) > 6.0f));
-  float holdBand    = fmaxf(P_band, 0.03f);
+  float v;
+  if (P_fuzzy) {
+    /* v12.75：模糊上层直接给线速度意图；底层 tickMotors 速度环/加减速斜坡不变 */
+    v = fzSpeed(e, fabsf(aCtrl), (float)uwbAge);
+    /* 标签自己在远离（g_tagVd>0）就提前补一点油，在靠近就收一点；
+       只取预测可信时的 45%，避免 UWB 抖动把车带得一冲一冲。 */
+    if (g_predConf > 50) v += constrain(g_tagVd, -0.20f, 0.20f) * 0.45f;
+    v = constrain(v, 0.0f, P_vMax);
+    if (v < P_vMin) v = P_vMin;
+  } else {
+    v = constrain(P_kpD * e, -P_vMax, P_vMax);
+    /* 只看“标签自己”的速度，不再看相对距离变化：
+       车自己往人身上走也会让距离变小，如果拿相对距离判“人还在走”，
+       车会永远认为目标在动，到了跟前也不肯停。
+       UWB 短暂断帧（220ms~保持窗口）先按“还在动”处理，避免因为一两帧慢就停。 */
+    bool targetMoving = (uwbAge > 220 && uwbAge <= UWB_HOLD_MS) || uwbLost ||
+                        (g_predConf > 0 &&
+                         (fabsf(g_tagVd) > 0.08f || fabsf(g_tagVa) > 6.0f));
+    float holdBand    = fmaxf(P_band, 0.03f);
 
-  /* 到点判定只看“距离死区 + 标签是否真的在动”，不再看航向误差：
-     人已经停在目标距离附近时，即使标签偏在一侧，也先停住；
-     等人再次走远（目标移动/距离出死区），再边走边把方向修正回来。
-     这样不会在目的地附近为了对齐角度一直爬行。 */
-  if (fabsf(e) < holdBand && !targetMoving) {
-    v = 0;                             /* 人停在设定距离上：真正的保持，不是抖动停车 */
-  } else if (fabsf(v) < P_vMin) {
-    v = (e >= 0.0f) ? P_vMin : -P_vMin; /* 其余情况最低爬行，保证转向有差速可用 */
+    /* 到点判定只看“距离死区 + 标签是否真的在动”，不再看航向误差：
+       人已经停在目标距离附近时，即使标签偏在一侧，也先停住；
+       等人再次走远（目标移动/距离出死区），再边走边把方向修正回来。
+       这样不会在目的地附近为了对齐角度一直爬行。 */
+    if (fabsf(e) < holdBand && !targetMoving) {
+      v = 0;                             /* 人停在设定距离上：真正的保持，不是抖动停车 */
+    } else if (fabsf(v) < P_vMin) {
+      v = (e >= 0.0f) ? P_vMin : -P_vMin; /* 其余情况最低爬行，保证转向有差速可用 */
+    }
   }
   g_moving = (fabsf(v) > 0.005f);
 
@@ -3046,7 +3154,13 @@ static void followStep(float dt) {
   if (fabsf(ae) < angDb) ae = 0;
   else ae -= (ae > 0 ? angDb : -angDb);
 
-  float w = P_kpTh * (ae * DEG2RAD) - P_wD * g_yawF;
+  float w;
+  if (P_fuzzy) {
+    /* 模糊转向：偏角越大给得越多，但受下面“线速度 ÷ 转弯半径”硬上限约束 */
+    w = fzTurn(ae, e) - P_wD * g_yawF;
+  } else {
+    w = P_kpTh * (ae * DEG2RAD) - P_wD * g_yawF;
+  }
 
   /* 角速度上限 = 当前线速度 ÷ 最小转弯半径：
      车速慢就转得慢，内侧轮不倒转，不会"原地猛拧" */
@@ -3059,6 +3173,16 @@ static void followStep(float dt) {
   float dwMax = P_wSlew * dt;
   w = constrain(w, g_wOut - dwMax, g_wOut + dwMax);
   g_wOut = w;
+
+  /* 每秒一行模糊审计：直接看输入隶属度加权后的 v/w 意图，调 fza/fzt 有依据 */
+  if (P_fuzzy) {
+    static uint32_t fzLogMs = 0;
+    if (millis() - fzLogMs >= 1000) {
+      fzLogMs = millis();
+      DBG.printf("[FZ] ed=%.2f ea=%+.1f age=%lums -> v=%.3f w=%+.3f | aggr=%.2f turn=%.2f\n",
+                 e, aCtrl, (unsigned long)uwbAge, v, w, P_fzAggr, P_fzTurn);
+    }
+  }
 
   /* v12.57：不再按角度给线速度打折。
      旧代码在偏 8° 以上时把 v 最多乘到 0.45，跟车会明显变慢；
@@ -3373,6 +3497,23 @@ static void onMqttMessage(const String& payload) {
       DBG.printf("[AVD] 触发=%.2f 退到=%.2f 后退=%.2fm/s | 侧最小=%.2f 转向=%.2frad/s\n",
                  P_avTrig, P_avRel, P_avRev, P_avSide, P_avSteer);
     }
+    return;
+  }
+
+  /* --- v12.75 模糊驾驶：fz=1/0 开关，fza=积极性，fzt=转向手感 --- */
+  if (s.startsWith("fz=")) {
+    P_fuzzy = (s.substring(3).toInt() != 0);
+    DBG.printf("[FZ] 模糊驾驶 %s\n", P_fuzzy ? "开" : "关（退回 PID）");
+    return;
+  }
+  if (s.startsWith("fza=")) {
+    P_fzAggr = constrain(s.substring(4).toFloat(), 0.60f, 1.40f);
+    DBG.printf("[FZ] 积极性 %.2f\n", P_fzAggr);
+    return;
+  }
+  if (s.startsWith("fzt=")) {
+    P_fzTurn = constrain(s.substring(4).toFloat(), 0.60f, 1.40f);
+    DBG.printf("[FZ] 转向手感 %.2f\n", P_fzTurn);
     return;
   }
 
@@ -4341,6 +4482,9 @@ static void handleBenchCmd(String s) {
     DBG.println();
     DBG.printf("  跟随  dSet=%.2f kpD=%.2f kpTh=%.2f vMax=%.2f wMax=%.2f band=%.2f wD=%.2f\n",
                   P_dSet, P_kpD, P_kpTh, P_vMax, P_wMax, P_band, P_wD);
+    DBG.printf("  模糊  %s  积极性 %.2f  转向手感 %.2f  (%s)\n",
+                  P_fuzzy ? "开" : "关", P_fzAggr, P_fzTurn,
+                  P_fuzzy ? "Sugeno 9 条规则" : "退回比例 PID");
     DBG.printf("  预测  %.2f s  角度比例 %.2f  可信 %u%%\n", P_predT, P_predAGain, (unsigned)g_predConf);
     DBG.println("==================================");
     return;

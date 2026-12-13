@@ -916,7 +916,16 @@ footer kbd{
   </div>
   <div class="sheet-b" id="sheetBody">
     <div class="params on" id="params">
-      <div style="font-size:11px;color:var(--accent);font-weight:600;padding:2px 0 6px">常用（平时只动这 6 个）</div>
+      <div style="font-size:11px;color:var(--accent);font-weight:600;padding:2px 0 6px">模糊驾驶（老司机模式）</div>
+      <div class="prow"><div class="lbl"><span>模糊控制 — 远就快、近就收、偏大先减速</span><b id="fzState">开</b></div>
+        <button class="btn" id="fzToggle" style="width:100%;height:28px;font-size:11.5px;margin-top:4px">关闭模糊控制</button>
+        <div style="font-size:11px;opacity:.55;margin:-2px 0 4px">关掉会退回原来的比例 PID；底层避障、急停、停车圈始终有效</div></div>
+      <div class="prow"><div class="lbl"><span>模糊积极性 — 大=跟得紧，小=更柔和</span><b><span id="p21v">1.00</span>×</b></div>
+        <input type="range" id="p21" min="0.60" max="1.40" step="0.05" value="1.00"></div>
+      <div class="prow"><div class="lbl"><span>转向手感 — 大=修方向更积极</span><b><span id="p22v">1.00</span>×</b></div>
+        <input type="range" id="p22" min="0.60" max="1.40" step="0.05" value="1.00"></div>
+
+      <div style="font-size:11px;color:var(--accent);font-weight:600;padding:10px 0 6px;border-top:1px solid var(--line2);margin-top:8px">常用（平时只动这 6 个）</div>
       <div class="prow"><div class="lbl"><span>停车半径 — 进圈就停，不纠正方向</span><b><span id="p1v">3.50</span> m</b></div>
         <input type="range" id="p1" min="0.8" max="4.5" step="0.05" value="3.5">
         <div style="font-size:11px;opacity:.55;margin:-2px 0 4px">圈内完全静止、不修方向；超过“半径+0.20m”才恢复跟随</div></div>
@@ -982,7 +991,7 @@ footer kbd{
   <span><a href="./test.html" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(242,238,230,.35)">测试台</a></span>
   <span><kbd>空格</kbd> 急停</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切模式（自动暂停）</span>
   <span style="margin-left:auto" id="footLag">—</span>
-  <span id="footVer" style="opacity:.45">build 2026-12-13r9 · fw v12.74</span>
+  <span id="footVer" style="opacity:.45">build 2026-12-13r10 · fw v12.75</span>
 </footer>
 
 <script src="./vendor/mqtt.min.js"></script>
@@ -1001,7 +1010,8 @@ const CAR = { B:0.48, L:0.45, W:0.35, VMAX:0.450, TAU:0.12, DEAD:0.04 };
 /* v12.59：100% = 两轮共用的真实满速；车端遥测 v100 会覆盖它 */
 let SPEED100 = 0.305;
 const P = { dSet:3.5, kpD:2.40, kpTh:0.55, vPct:100, vMax:0.305, wMax:1.10, dbD:0.18, dbA:6, fov:360, noise:3.4, hgt:0.5,
-            avTrig:0.42, avRel:0.55, avRev:0.10, avSide:0.22, avSteer:0.30, turnR:0.22, band:0.08, cap:0.305, capPct:100, predT:0.45 };
+            avTrig:0.42, avRel:0.55, avRev:0.10, avSide:0.22, avSteer:0.30, turnR:0.22, band:0.08, cap:0.305, capPct:100, predT:0.45,
+            fuzzy:true, fzAggr:1.00, fzTurn:1.00 };
 
 function syncVMax(){
   const raw = P.vPct * 0.01 * SPEED100;
@@ -1018,6 +1028,7 @@ const S = {
   pred:{x:0,y:0,th:0,age:0},
   vSm:{L:0,R:0}, src:'model', trailAt:0, lastTrailX:0, lastTrailY:0, uwbAt:0,
   fD:undefined, fA:undefined,
+  fzSynced:false,
   cmdL:0, cmdR:0, mag:0,
   /* v12.44 车端磁力计 + 固件导航 */
   hd:null, magOk:0, nx:0, ny:0, nxAt:0, navD:null, navDAt:0, navSent:false, navGoal:null, navSentAt:0,
@@ -2589,6 +2600,15 @@ function onStateText(txt){
         if(i > 0) j[kv.slice(0,i).trim()] = parseFloat(kv.slice(i+1));
       });
     }
+    if(typeof j.fz === 'number' && !S.fzSynced){
+      S.fzSynced = true;
+      P.fuzzy = (j.fz !== 0);
+      if(typeof j.fza === 'number') P.fzAggr = Math.max(0.6, Math.min(1.4, j.fza));
+      if(typeof j.fzt === 'number') P.fzTurn = Math.max(0.6, Math.min(1.4, j.fzt));
+      paintFz();
+      if($('p21')){ $('p21').value = P.fzAggr; $('p21v').textContent = P.fzAggr.toFixed(2)+'×'; }
+      if($('p22')){ $('p22').value = P.fzTurn; $('p22v').textContent = P.fzTurn.toFixed(2)+'×'; }
+    }
     if(typeof j.vl === 'number' && typeof j.vr === 'number'){
       onTelemetry(j);
       /* 车端上报的限速 vm：以车为准；页面换算成 %，但不改 CAR.VMAX（归一化基准固定 0.45） */
@@ -2711,6 +2731,10 @@ function sendCfg(){
     if(v !== lastCfg){ lastCfg = v; cli.publish(TOPIC_CMD, v); }
     cli.publish(TOPIC_CMD, vp);   /* 100% = 车端 g_v100；cfg 里的 m/s 只是兼容旧页面 */
     cli.publish(TOPIC_CMD, `pred=${P.predT.toFixed(2)}`);   /* 短时预测提前量，0.15~0.80s */
+    /* v12.75 模糊驾驶：开关 / 积极性 / 转向手感，三条都很短，不占带宽 */
+    cli.publish(TOPIC_CMD, `fz=${P.fuzzy ? 1 : 0}`);
+    cli.publish(TOPIC_CMD, `fza=${P.fzAggr.toFixed(2)}`);
+    cli.publish(TOPIC_CMD, `fzt=${P.fzTurn.toFixed(2)}`);
     if(a !== lastAvd) { lastAvd = a; cli.publish(TOPIC_CMD, a); log('避障参数已下发'); }
     else if(v === lastCfg) { log('参数已下发'); }
   }, 400);
@@ -3363,6 +3387,8 @@ const PARAM_MAP = [
   ['p15','p15v', v=>{ P.turnR=v; },    v=>v.toFixed(2)],
   ['p16','p16v', v=>{ P.band=v; },     v=>v.toFixed(2)],
   ['p17','p17v', v=>{ P.capPct=v; P.cap=v/100*SPEED100; if(P.vPct>P.capPct) P.vPct=P.capPct; syncVMax(); paintSpeed(); }, v=>Math.round(v)+'%'],
+  ['p21','p21v', v=>{ P.fzAggr=v; }, v=>v.toFixed(2)+'×'],
+  ['p22','p22v', v=>{ P.fzTurn=v; }, v=>v.toFixed(2)+'×'],
 ];
 PARAM_MAP.forEach(([id,out,set,fmt])=>{
   const el = $(id);
@@ -3370,6 +3396,20 @@ PARAM_MAP.forEach(([id,out,set,fmt])=>{
   el.oninput = sync;
   sync();
 });
+
+function paintFz(){
+  const b = $('fzToggle');
+  if(!b) return;
+  $('fzState').textContent = P.fuzzy ? '开' : '关';
+  b.textContent = P.fuzzy ? '关闭模糊控制' : '开启模糊控制';
+}
+$('fzToggle').onclick = ()=>{
+  P.fuzzy = !P.fuzzy;
+  paintFz();
+  markDirty();
+  log('模糊驾驶 → ' + (P.fuzzy ? '开（老司机模式）' : '关（比例 PID）'));
+};
+paintFz();
 
 /* ---------- 参数抽屉 ---------- */
 function openSheet(on){
